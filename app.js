@@ -516,38 +516,78 @@ function voiceCmd(k) {
   if (k !== 'stop' && (window.speechSynthesis?.speaking || (k === lastCmd && Date.now() - lastCmdAt < 1500))) return; // vlastný hlas a zdvojené výsledky
   lastCmd = k; lastCmdAt = Date.now(); log('Povel: ' + k); CMDS[k][2]();
 }
+const SERVICE = 'Skontrolujte v telefóne: Nastavenia → Aplikácie → Google → Povolenia → Mikrofón → Povoliť. V Obchode Play aktualizujte „Google“ a „Rozpoznávanie a syntéza reči od Googlu“. Potom reštartujte Chrome.';
+const MIC_ERR = {
+  'not-allowed': 'Rozpoznávanie reči nemá povolený mikrofón. ' + SERVICE,
+  'service-not-allowed': 'Telefón nedovolil službu rozpoznávania reči. ' + SERVICE,
+  'language-not-supported': 'Rozpoznávanie slovenčiny v telefóne nie je dostupné. ' + SERVICE,
+  network: 'Rozpoznávanie reči sa nespojilo so serverom. Skontrolujte internet.',
+  'audio-capture': 'Mikrofón je obsadený inou aplikáciou alebo chýba.',
+  'no-speech': 'Mikrofón počúval, ale nezachytil reč. Skúste hlasnejšie.',
+};
 function micStart(test) {
   const out = t => { if (test) $('micOut').textContent = t; else msg(t); };
   if (!Rec) return out('Tento prehliadač nevie rozpoznávať reč. Použite Chrome.');
   micStop();
   const r = rec = new Rec(), done = new Set();
-  let wait = 400;
+  let wait = 400, heard = false, failed = false, started = false;
   r.lang = 'sk-SK'; r.interimResults = true; r.maxAlternatives = 3; r.continuous = !test && set.mic === 'on';
+  const guard = setTimeout(() => { // služba niekedy neohlási ani chybu
+    if (rec !== r || started) return;
+    log('Mikrofón: služba sa nespustila'); micWant = false; micStop(); out('Služba rozpoznávania reči sa nespustila. ' + SERVICE);
+  }, 6000);
+  r.onstart = () => { started = true; log('Mikrofón: počúva'); if (test) out('Počúvam. Povedzte „pridaj“.'); };
+  r.onspeechstart = () => { log('Mikrofón: zachytená reč'); if (test && !heard) out('Počujem reč, rozpoznávam…'); };
   r.onresult = e => {
     if (rec !== r) return;
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const x = e.results[i]; if (done.has(i)) continue;
+      const x = e.results[i];
+      if (done.has(i) || !x[0]?.transcript.trim()) continue; // Android posiela aj prázdne „konečné“ výsledky
+      heard = true;
       let k = null; for (let j = 0; j < x.length && !k; j++) k = matchCmd(x[j].transcript, x.isFinal);
-      if (test) $('micOut').textContent = `Počul som: „${x[0].transcript}“. ${k ? 'Povel: ' + CMDS[k][0] : x.isFinal ? 'Toto nie je povel.' : ''}`;
+      if (test) out(`Počul som: „${x[0].transcript.trim()}“. ${k ? 'Povel: ' + CMDS[k][0] + '.' : x.isFinal ? 'Toto nie je povel.' : ''}`);
       if (x.isFinal) log('Počul som: ' + x[0].transcript);
-      if (k || x.isFinal) done.add(i);
-      if (k && !test) voiceCmd(k);
+      if (k) { done.add(i); if (!test) voiceCmd(k); }
     }
   };
   r.onerror = e => {
-    log('Mikrofón: ' + e.error);
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { micWant = false; out('Mikrofón nie je povolený. V Chrome ťuknite na ikonu vľavo od adresy → Povolenia → Mikrofón → Povoliť.'); }
-    else if (e.error === 'network') { wait = 5000; out('Hlasové povely potrebujú internet.'); }
-    else if (e.error === 'language-not-supported') { micWant = false; out('Rozpoznávanie slovenčiny tu nie je dostupné.'); }
-    else if (e.error === 'audio-capture') { wait = 5000; out('Mikrofón je obsadený alebo chýba.'); }
-    else if (test && e.error === 'no-speech') out('Nič som nepočul, skúste znova.');
+    log(`Mikrofón: ${e.error} ${e.message || ''}`);
+    if (rec !== r) return;
+    if (e.error === 'no-speech' && !test) return; // ticho počas tréningu nie je chyba
+    failed = true; out(MIC_ERR[e.error] || `Rozpoznávanie reči zlyhalo (${e.error}). ${SERVICE}`);
+    if (e.error === 'network' || e.error === 'audio-capture') wait = 5000;
+    else if (e.error !== 'aborted') micWant = false;
+    else wait = 3000;
   };
-  r.onend = () => { if (rec !== r) return; rec = null; micButton(); if (micWant && !test) setTimeout(() => { if (micWant && !rec) micStart(); }, wait); };
-  try { r.start(); if (test) out('Počúvam, povedzte napríklad „pridaj“.'); } catch (e) { rec = null; log('Mikrofón: ' + e.message); }
+  r.onend = () => {
+    clearTimeout(guard); log('Mikrofón: koniec');
+    if (rec !== r) return;
+    rec = null; micButton();
+    if (test && !heard && !failed) out(started ? 'Počúvanie sa skončilo bez výsledku. Skúste to znova, a ak sa to zopakuje: ' + SERVICE : 'Služba rozpoznávania reči sa nespustila. ' + SERVICE);
+    if (micWant && !test) setTimeout(() => { if (micWant && !rec) micStart(); }, wait);
+  };
+  try { r.start(); } catch (e) { clearTimeout(guard); rec = null; log('Mikrofón: ' + e.message); out('Rozpoznávanie reči sa nedá spustiť: ' + e.message); }
   micButton();
 }
 $('bMic').onclick = () => { if (set.mic === 'on') { micWant = !micWant; micWant ? micStart() : micStop(); } else rec ? micStop() : micStart(); };
-$('bMicTest').onclick = () => micStart(true);
+/* Skúška po krokoch: najprv samotný mikrofón, potom služba rozpoznávania */
+$('bMicTest').onclick = async () => {
+  const out = t => { $('micOut').textContent = t; };
+  micStop(); out('Skúšam mikrofón…'); log('Skúška mikrofónu');
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Error('prehliadač nesprístupnil mikrofón');
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    log('Mikrofón v poriadku: ' + (s.getAudioTracks()[0]?.label || 'bez názvu'));
+    s.getTracks().forEach(t => t.stop());
+  } catch (e) {
+    log(`Mikrofón: ${e.name} ${e.message}`);
+    return out(e.name === 'NotAllowedError' ? 'Táto stránka nemá povolený mikrofón. V Chrome otvorte ⋮ → Nastavenia → Nastavenia webu → Mikrofón a medzi blokovanými povoľte silvinspac.github.io.' : `Mikrofón sa nedá použiť: ${e.message}`);
+  }
+  if ($('t-set').hidden) return;
+  out('Mikrofón je v poriadku, spúšťam rozpoznávanie reči…');
+  await sleep(300); // uvoľnenie mikrofónu pre službu
+  if (!$('t-set').hidden) micStart(true);
+};
 
 /* ---------- tep ---------- */
 const maxHr = () => set.max || (set.age ? 220 - set.age : 0);
