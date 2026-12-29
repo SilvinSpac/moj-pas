@@ -812,10 +812,66 @@ function chart(s, k, color, label) {
   const T = s.at(-1)[0] || 1, v = pts.map(p => p[k]), hi = Math.max(...v), lo = k === 1 ? 0 : Math.min(...v) - 5;
   return `<div class="mut">${label}, najviac ${nf(hi, k === 1 ? 1 : 0)}</div><svg class="prof" style="height:70px" viewBox="0 0 100 50" preserveAspectRatio="none" role="img" aria-label="${label}"><polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => `${(p[0] / T * 100).toFixed(2)},${(48 - (p[k] - lo) / (hi - lo || 1) * 46).toFixed(2)}`).join(' ')}"/></svg>`;
 }
+/* Súhrn za obdobie. Ukážky z virtuálneho pásu sa do súčtov nepočítajú. */
+const PERIODS = { week: 'Týždeň', month: 'Mesiac', year: 'Rok', all: 'Všetko' };
+const METRICS = { t: ['Čas', 'min', h => h.t / 60, 0], dist: ['Vzdialenosť', 'km', h => h.dist / 1000, 2], kcal: ['Kalórie', 'kcal', h => h.kcal || 0, 0] };
+let hPer = load('hPer', 'month'), hOff = 0, hMet = 't', hSel = null;
+if (!PERIODS[hPer]) hPer = 'month';
+function buckets() {
+  const n = new Date(), y = n.getFullYear(), m = n.getMonth(), day = (d, o) => d.toLocaleDateString('sk', o), res = [];
+  const add = (a, b, label, full) => res.push({ a: +a, b: +b, label, full });
+  let title;
+  if (hPer === 'week' || hPer === 'month') {
+    const w = hPer === 'week', a = w ? new Date(y, m, n.getDate() - (n.getDay() + 6) % 7 + 7 * hOff) : new Date(y, m + hOff, 1);
+    const at = i => new Date(a.getFullYear(), a.getMonth(), a.getDate() + i), cnt = w ? 7 : new Date(a.getFullYear(), a.getMonth() + 1, 0).getDate();
+    for (let i = 0; i < cnt; i++) add(at(i), at(i + 1), w ? ['Po', 'Ut', 'St', 'Št', 'Pi', 'So', 'Ne'][i] : i % 6 ? '' : `${i + 1}.`, day(at(i), { weekday: 'long', day: 'numeric', month: 'long' }));
+    title = w ? `${day(at(0), { day: 'numeric', month: 'numeric' })} – ${day(at(6), { day: 'numeric', month: 'numeric', year: 'numeric' })}` : day(a, { month: 'long', year: 'numeric' });
+  } else {
+    const real = hist.filter(h => !h.demo), f = new Date(Math.min(Date.now(), ...real.map(h => h.at)));
+    const months = (y - f.getFullYear()) * 12 + m - f.getMonth() + 1;
+    if (hPer === 'all' && months > 24) for (let i = f.getFullYear(); i <= y; i++) add(new Date(i, 0, 1), new Date(i + 1, 0, 1), String(i), String(i));
+    else {
+      const yr = hPer === 'year', a = yr ? new Date(y + hOff, 0, 1) : f, cnt = yr ? 12 : months, skip = Math.ceil(cnt / 12);
+      for (let i = 0; i < cnt; i++) { const d = new Date(a.getFullYear(), a.getMonth() + i, 1); add(d, new Date(d.getFullYear(), d.getMonth() + 1, 1), i % skip ? '' : yr ? String(i + 1) : `${d.getMonth() + 1}/${d.getFullYear() % 100}`, day(d, { month: 'long', year: 'numeric' })); }
+    }
+    title = hPer === 'year' ? String(y + hOff) : 'Všetky tréningy';
+  }
+  return { title, list: res };
+}
+const sumH = a => ({ n: a.length, t: a.reduce((x, h) => x + h.t, 0), dist: a.reduce((x, h) => x + h.dist, 0), kcal: a.reduce((x, h) => x + (h.kcal || 0), 0) });
+const words = (n, a, b, c) => n === 1 ? a : n > 1 && n < 5 ? b : c;
+function drawSum() {
+  const { title, list } = buckets(), [name, unit, val, dec] = METRICS[hMet];
+  const inn = (h, b) => h.at >= b.a && h.at < b.b, span = { a: list[0].a, b: list.at(-1).b };
+  const all = hist.filter(h => inn(h, span)), real = all.filter(h => !h.demo), s = sumH(real);
+  const v = list.map(b => real.filter(h => inn(h, b)).reduce((x, h) => x + val(h), 0)), hi = Math.max(...v);
+  const p = 10 ** Math.floor(Math.log10(hi / 4 || 1)), step = [1, 2, 5, 10].map(k => k * p).find(k => hi / k <= 4) || 1, top = hi ? Math.ceil(hi / step - 1e-9) * step : 1;
+  const ticks = hi ? Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step) : [0];
+  const tile = (k, big, u) => `<button data-hm="${k}" class="${k === hMet ? 'on' : ''}" aria-pressed="${k === hMet}"><span class="num">${big}</span> <span class="mut">${u}</span></button>`;
+  const b = list[hSel], d = b && sumH(real.filter(h => inn(h, b)));
+  $('hSum').innerHTML = `<div class="row seg">${Object.entries(PERIODS).map(([k, l]) => `<button data-hp="${k}" class="${k === hPer ? 'on' : ''}" aria-pressed="${k === hPer}">${l}</button>`).join('')}</div>
+   <div class="hnav"><button data-ho="-1" aria-label="Predošlé obdobie"${hPer === 'all' ? ' hidden' : ''}>‹</button><b>${title}</b><button data-ho="1" aria-label="Ďalšie obdobie"${hPer === 'all' ? ' hidden' : ''}${hOff >= 0 ? ' disabled' : ''}>›</button></div>
+   <div class="htiles">${tile('t', hms(s.t), 'čas')}${tile('dist', nf(s.dist / 1000, 2), 'km')}${tile('kcal', s.kcal, 'kcal')}</div>
+   <div class="mut">${s.n} ${words(s.n, 'tréning', 'tréningy', 'tréningov')}. V grafe: ${name.toLowerCase()} (${unit})</div>
+   <div class="hplot"><div class="hgrid" aria-hidden="true">${ticks.map(x => `<i style="bottom:${x / top * 100}%"><span>${nf(x, step < 1 ? Math.ceil(-Math.log10(step)) : 0)}</span></i>`).join('')}</div>
+   <div class="hbars">${list.map((q, i) => `<button data-hb="${i}" class="${i === hSel ? 'on' : ''}" aria-label="${q.full}: ${nf(v[i], dec)} ${unit}"><i style="height:${v[i] / top * 100}%"></i></button>`).join('')}</div>
+   <div class="hx" aria-hidden="true">${list.map(q => `<span>${q.label}</span>`).join('')}</div></div>
+   <p class="mut" role="status">${b ? `<b>${b.full}</b>: ${d.n ? `${hms(d.t)}, ${nf(d.dist / 1000, 2)} km, ${d.kcal} kcal` : 'bez tréningu'}` : hi ? 'Ťuknite na stĺpec a uvidíte podrobnosti.' : 'V tomto období nie je žiadny tréning.'}${all.length > real.length ? '<br>Ukážky z virtuálneho pásu sa do súhrnu nepočítajú.' : ''}</p>`;
+  return b || span;
+}
+$('hSum').onclick = e => {
+  const x = e.target.closest('button')?.dataset; if (!x) return;
+  if (x.hp) { hPer = x.hp; hOff = 0; hSel = null; save('hPer', hPer); }
+  if (x.ho) { hOff = Math.min(0, hOff + +x.ho); hSel = null; }
+  if (x.hm) hMet = x.hm;
+  if (x.hb) hSel = hSel === +x.hb ? null : +x.hb;
+  drawHist();
+};
 function drawHist() {
-  $('hist').innerHTML = hist.map((h, i) => `<div class="item"><h3>${esc(h.name)}${h.demo ? ' (ukážka)' : ''}</h3><div class="mut">${new Date(h.at).toLocaleString('sk', { dateStyle: 'medium', timeStyle: 'short' })}</div>
+  const r = drawSum();
+  $('hist').innerHTML = hist.map((h, i) => h.at < r.a || h.at >= r.b ? '' : `<div class="item"><h3>${esc(h.name)}${h.demo ? ' (ukážka)' : ''}</h3><div class="mut">${new Date(h.at).toLocaleString('sk', { dateStyle: 'medium', timeStyle: 'short' })}</div>
    <div>${hms(h.t)}, ${nf(h.dist / 1000, 2)} km, priemer ${nf(h.t ? h.dist / h.t * 3.6 : 0)} km/h${h.kcal ? `, ${h.kcal} kcal` : ''}${h.hr ? `, tep ${h.hr} (max ${h.hrMax})` : ''}</div>
-   <details><summary class="mut" style="padding:10px 0">Priebeh</summary>${chart(h.s, 1, '#ffb224', 'Rýchlosť km/h')}${chart(h.s, 2, '#ff6b6e', 'Tep')}<button data-i="${i}">Zmazať záznam</button></details></div>`).join('') || '<p class="mut">Tu sa objavia dokončené tréningy.</p>';
+   <details><summary class="mut" style="padding:10px 0">Priebeh</summary>${chart(h.s, 1, '#ffb224', 'Rýchlosť km/h')}${chart(h.s, 2, '#ff6b6e', 'Tep')}<button data-i="${i}">Zmazať záznam</button></details></div>`).join('') || (hist.length ? '' : '<p class="mut">Tu sa objavia dokončené tréningy.</p>');
 }
 $('hist').onclick = e => { const i = e.target.dataset.i; if (i !== undefined && confirm('Zmazať tento záznam?')) { hist.splice(i, 1); save('hist', hist); drawHist(); } };
 
