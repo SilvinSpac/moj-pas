@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10151a">
+<title>Môj pás</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#10151a;--card:#1a2129;--line:#2d3742;--tx:#f2f5f7;--mut:#9dabb8;--acc:#ffb224;--stop:#e5484d;--z:var(--mut)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif;padding-bottom:84px}
+main{max-width:640px;margin:auto;padding:12px 16px}
+h1{font-size:22px;margin:8px 0 14px}h2{font-size:17px;margin:22px 0 8px}
+button,input,select{font:inherit;color:inherit}
+button{min-height:48px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1b1300;font-weight:700}
+button.stop{background:var(--stop);border-color:var(--stop);color:#fff;font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
+input,select{width:100%;min-height:46px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input[type=checkbox]{width:24px;min-height:24px;flex:none;accent-color:var(--acc)}
+label{display:block;color:var(--mut);font-size:14px}
+label.chk{display:flex;gap:12px;align-items:center;color:var(--tx);font-size:16px;margin:12px 0}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+.mut{color:var(--mut);font-size:14px}
+.conn button{text-align:left;font-size:14px;line-height:1.3}
+.conn b{display:block;font-size:15px}
+.conn .on b{color:var(--acc)}
+#msg{margin:12px 0;padding:12px;border-radius:10px;background:#3a2d10;color:#ffdf9e}
+#msg.bad{background:#5a1a1d;color:#fff}
+.num{font-variant-numeric:tabular-nums;font-weight:700;line-height:1}
+.speed{text-align:center;margin:18px 0 14px}
+.speed .num{font-size:min(34vw,150px);letter-spacing:-.03em}
+.speed .mut{margin-top:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;border-top:1px solid var(--line);padding-top:16px}
+.grid .num{font-size:min(11.5vw,50px)}
+#hrBox .num,#zone{color:var(--z)}
+#step{background:var(--card);border-radius:12px;padding:14px;margin:16px 0}
+#step .top{display:flex;justify-content:space-between;gap:10px;font-size:20px;font-weight:700}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:var(--acc);width:0}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.ctl button{min-height:64px;font-size:19px}.wide{grid-column:1/-1}
+#bStop{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));z-index:2}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;min-height:62px;border:0;border-radius:0;background:none;color:var(--mut);font-size:14px;padding:4px}
+nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+.item{border-top:1px solid var(--line);padding:14px 0}
+.item h3{margin:0 0 4px;font-size:18px}
+.item .row{margin-top:10px}
+.prof{width:100%;height:44px;display:block;margin-top:8px}
+.st{border-top:1px solid var(--line);padding:12px 0}
+.st .f{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin:8px 0}
+.st .b button{min-height:44px;padding:4px;font-size:14px}
+dialog{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:14px;max-width:480px;width:calc(100% - 32px)}
+dialog::backdrop{background:#000a}
+#count{position:fixed;inset:0;background:#10151af2;display:grid;place-content:center;text-align:center;font-size:20px;z-index:5}
+#count .num{font-size:180px;color:var(--acc)}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--card);padding:10px;border-radius:8px;max-height:260px;overflow:auto}
+</style>
+</head>
+<body>
+<main>
+<section id="t-run">
+  <div class="row conn">
+    <button id="cTm"><b>Pás</b><span>Pripojiť</span></button>
+    <button id="cHr"><b>Hodinky</b><span>Pripojiť</span></button>
+  </div>
+  <div id="msg" role="status" hidden></div>
+  <div class="speed"><div class="num" id="vSpeed">0,0</div><div class="mut">km/h <span id="vIncl"></span></div></div>
+  <div class="grid">
+    <div><div class="num" id="vTime">0:00</div><div class="mut">čas</div></div>
+    <div id="hrBox"><div class="num" id="vHr">–</div><div class="mut">tep <span id="zone"></span></div></div>
+    <div><div class="num" id="vDist">0,00</div><div class="mut">km</div></div>
+    <div><div class="num" id="vPace">–</div><div class="mut">min/km</div></div>
+  </div>
+  <div id="step" hidden>
+    <div class="top"><span id="sName"></span><span class="num" id="sLeft"></span></div>
+    <div id="sTarget"></div><div class="bar"><i id="sBar"></i></div>
+    <div class="mut" id="sNext"></div>
+  </div>
+  <div class="ctl">
+    <button id="bMinus">− 0,5 km/h</button><button id="bPlus">+ 0,5 km/h</button>
+    <button id="bStart" class="pri wide">Začať voľný beh</button>
+    <button id="bResume" class="pri wide">Pokračovať</button>
+    <button id="bStop" class="stop wide">STOP</button>
+  </div>
+  <p id="bPick"><button id="bClear">Zrušiť výber tréningu</button></p>
+  <p id="demoP"><button id="bDemo">Vyskúšať bez pásu (ukážka)</button></p>
+</section>
+
+<section id="t-plan" hidden>
+  <div id="planList"></div>
+  <div id="editor" hidden></div>
+</section>
+<section id="t-hist" hidden><h1>História</h1><div id="hist"></div></section>
+<section id="t-set" hidden>
+  <h1>Nastavenia</h1>
+  <div class="row">
+    <label>Vek<input id="iAge" type="number" inputmode="numeric" min="10" max="99"></label>
+    <label>Maximálny tep<input id="iMax" type="number" inputmode="numeric" min="100" max="230"></label>
+  </div>
+  <p class="mut">Ak maximálny tep nevyplníte, použije sa odhad 220 mínus vek.</p>
+  <label>Najvyššia rýchlosť, ktorú smie aplikácia nastaviť (km/h)<input id="iLim" type="number" inputmode="decimal" step="0.5" min="1" max="20"></label>
+  <label class="chk"><input id="iVoice" type="checkbox">Hlasové pokyny</label>
+  <h2>Ovládanie pásu</h2>
+  <p id="ctlState" class="mut"></p>
+  <button id="bCtl"></button>
+  <h2>Záloha</h2>
+  <div class="row"><button id="bExp">Uložiť zálohu</button><button id="bImp">Načítať zálohu</button></div>
+  <input id="fImp" type="file" accept=".json,application/json" hidden>
+  <h2>Diagnostika</h2>
+  <p class="mut">Ak niečo nefunguje, skopírujte tento záznam a pošlite ho Claudovi.</p>
+  <button id="bCopy">Kopírovať záznam</button><pre id="log"></pre>
+</section>
+</main>
+<nav>
+  <button data-t="run" class="on">Beh</button><button data-t="plan">Tréningy</button>
+  <button data-t="hist">História</button><button data-t="set">Nastavenia</button>
+</nav>
+<div id="count" hidden><div class="num"></div><div>Pás sa rozbehne. Ťuknutím zrušíte.</div></div>
+<dialog id="dCtl"><form method="dialog">
+  <h2 style="margin-top:0">Zapnúť ovládanie pásu</h2>
+  <p>Aplikácia bude môcť pás spustiť a meniť jeho rýchlosť. Prvý test spravte s prázdnym pásom.</p>
+  <label class="chk"><input type="checkbox">Na páse nikto nestojí a v okolí nie sú deti ani zvieratá.</label>
+  <label class="chk"><input type="checkbox">Bezpečnostný kľúč mám po ruke a viem ním pás zastaviť.</label>
+  <label class="chk"><input type="checkbox">Viem, že pri výpadku Bluetooth aplikácia pás nezastaví.</label>
+  <div class="row"><button value="no">Zrušiť</button><button value="yes" class="pri" disabled>Zapnúť</button></div>
+</form></dialog>
+<script src="app.js"></script>
+</body>
+</html>
