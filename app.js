@@ -814,7 +814,8 @@ function chart(s, k, color, label) {
 }
 /* Súhrn za obdobie. Ukážky z virtuálneho pásu sa do súčtov nepočítajú. */
 const PERIODS = { week: 'Týždeň', month: 'Mesiac', year: 'Rok', all: 'Všetko' };
-const METRICS = { t: ['Čas', 'min', h => h.t / 60, 0], dist: ['Vzdialenosť', 'km', h => h.dist / 1000, 2], kcal: ['Kalórie', 'kcal', h => h.kcal || 0, 0] };
+const METRICS = { t: ['Čas', 'min', h => h.t / 60, 0], dist: ['Vzdialenosť', 'km', h => h.dist / 1000, 2], kcal: ['Kalórie', 'kcal', h => h.kcal || 0, 0], steps: ['Kroky', 'krokov', h => h.steps || 0, 0] };
+const big = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
 let hPer = load('hPer', 'month'), hOff = 0, hMet = 't', hSel = null;
 if (!PERIODS[hPer]) hPer = 'month';
 function buckets() {
@@ -838,7 +839,7 @@ function buckets() {
   }
   return { title, list: res };
 }
-const sumH = a => ({ n: a.length, t: a.reduce((x, h) => x + h.t, 0), dist: a.reduce((x, h) => x + h.dist, 0), kcal: a.reduce((x, h) => x + (h.kcal || 0), 0) });
+const sumH = a => ({ n: a.length, t: a.reduce((x, h) => x + h.t, 0), dist: a.reduce((x, h) => x + h.dist, 0), kcal: a.reduce((x, h) => x + (h.kcal || 0), 0), steps: a.reduce((x, h) => x + (h.steps || 0), 0), est: a.some(h => h.est) });
 const words = (n, a, b, c) => n === 1 ? a : n > 1 && n < 5 ? b : c;
 function drawSum() {
   const { title, list } = buckets(), [name, unit, val, dec] = METRICS[hMet];
@@ -851,12 +852,12 @@ function drawSum() {
   const b = list[hSel], d = b && sumH(real.filter(h => inn(h, b)));
   $('hSum').innerHTML = `<div class="row seg">${Object.entries(PERIODS).map(([k, l]) => `<button data-hp="${k}" class="${k === hPer ? 'on' : ''}" aria-pressed="${k === hPer}">${l}</button>`).join('')}</div>
    <div class="hnav"><button data-ho="-1" aria-label="Predošlé obdobie"${hPer === 'all' ? ' hidden' : ''}>‹</button><b>${title}</b><button data-ho="1" aria-label="Ďalšie obdobie"${hPer === 'all' ? ' hidden' : ''}${hOff >= 0 ? ' disabled' : ''}>›</button></div>
-   <div class="htiles">${tile('t', hms(s.t), 'čas')}${tile('dist', nf(s.dist / 1000, 2), 'km')}${tile('kcal', s.kcal, 'kcal')}</div>
-   <div class="mut">${s.n} ${words(s.n, 'tréning', 'tréningy', 'tréningov')}. V grafe: ${name.toLowerCase()} (${unit})</div>
+   <div class="htiles">${tile('t', hms(s.t), 'čas')}${tile('dist', nf(s.dist / 1000, 2), 'km')}${tile('kcal', big(s.kcal), 'kcal')}${hist.some(h => h.steps) ? tile('steps', (s.est ? '≈' : '') + big(s.steps), 'krokov') : ''}</div>
+   <div class="mut">${s.n} ${words(s.n, 'tréning', 'tréningy', 'tréningov')}. V grafe: ${name.toLowerCase()}${hMet === 'steps' ? '' : ` (${unit})`}</div>
    <div class="hplot"><div class="hgrid" aria-hidden="true">${ticks.map(x => `<i style="bottom:${x / top * 100}%"><span>${nf(x, step < 1 ? Math.ceil(-Math.log10(step)) : 0)}</span></i>`).join('')}</div>
    <div class="hbars">${list.map((q, i) => `<button data-hb="${i}" class="${i === hSel ? 'on' : ''}" aria-label="${q.full}: ${nf(v[i], dec)} ${unit}"><i style="height:${v[i] / top * 100}%"></i></button>`).join('')}</div>
    <div class="hx" aria-hidden="true">${list.map(q => `<span>${q.label}</span>`).join('')}</div></div>
-   <p class="mut" role="status">${b ? `<b>${b.full}</b>: ${d.n ? `${hms(d.t)}, ${nf(d.dist / 1000, 2)} km, ${d.kcal} kcal` : 'bez tréningu'}` : hi ? 'Ťuknite na stĺpec a uvidíte podrobnosti.' : 'V tomto období nie je žiadny tréning.'}${all.length > real.length ? '<br>Ukážky z virtuálneho pásu sa do súhrnu nepočítajú.' : ''}</p>`;
+   <p class="mut" role="status">${b ? `<b>${b.full}</b>: ${d.n ? `${hms(d.t)}, ${nf(d.dist / 1000, 2)} km, ${d.kcal} kcal${d.steps ? `, ${d.est ? '≈' : ''}${big(d.steps)} krokov` : ''}` : 'bez tréningu'}` : hi ? 'Ťuknite na stĺpec a uvidíte podrobnosti.' : 'V tomto období nie je žiadny tréning.'}${all.length > real.length ? '<br>Ukážky z virtuálneho pásu sa do súhrnu nepočítajú.' : ''}</p>`;
   return b || span;
 }
 $('hSum').onclick = e => {
@@ -870,7 +871,7 @@ $('hSum').onclick = e => {
 function drawHist() {
   const r = drawSum();
   $('hist').innerHTML = hist.map((h, i) => h.at < r.a || h.at >= r.b ? '' : `<div class="item"><h3>${esc(h.name)}${h.demo ? ' (ukážka)' : ''}</h3><div class="mut">${new Date(h.at).toLocaleString('sk', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-   <div>${hms(h.t)}, ${nf(h.dist / 1000, 2)} km, priemer ${nf(h.t ? h.dist / h.t * 3.6 : 0)} km/h${h.kcal ? `, ${h.kcal} kcal` : ''}${h.hr ? `, tep ${h.hr} (max ${h.hrMax})` : ''}</div>
+   <div>${hms(h.t)}, ${nf(h.dist / 1000, 2)} km, priemer ${nf(h.t ? h.dist / h.t * 3.6 : 0)} km/h${h.kcal ? `, ${h.kcal} kcal` : ''}${h.hr ? `, tep ${h.hr} (max ${h.hrMax})` : ''}${h.steps ? `, ${h.est ? '≈' : ''}${big(h.steps)} krokov` : ''}</div>
    <details><summary class="mut" style="padding:10px 0">Priebeh</summary>${chart(h.s, 1, '#ffb224', 'Rýchlosť km/h')}${chart(h.s, 2, '#ff6b6e', 'Tep')}<button data-i="${i}">Zmazať záznam</button></details></div>`).join('') || (hist.length ? '' : '<p class="mut">Tu sa objavia dokončené tréningy.</p>');
 }
 $('hist').onclick = e => { const i = e.target.dataset.i; if (i !== undefined && confirm('Zmazať tento záznam?')) { hist.splice(i, 1); save('hist', hist); drawHist(); } };
@@ -916,7 +917,7 @@ $('fImp').onchange = async e => {
     const d = JSON.parse(await e.target.files[0].text());
     const ps = (d.plans || []).map((p, i) => ({ id: /^m\w+$/.test(p.id) ? p.id : 'm' + Date.now() + i, kind: p.kind === 'walk' || p.kind === 'run' ? p.kind : undefined, name: String(p.name).slice(0, 60), steps: p.steps.map(s => ({ name: String(s.name).slice(0, 40), dur: +s.dur, speed: +s.speed, incl: +s.incl || 0 })) }));
     if (ps.some(p => !p.steps.length || p.steps.some(badStep))) throw Error('neplatný tréning');
-    const hs = (d.hist || []).map(h => ({ at: +h.at, name: String(h.name), demo: !!h.demo, t: +h.t, dist: +h.dist, kcal: +h.kcal || 0, hr: +h.hr || 0, hrMax: +h.hrMax || 0, s: h.s.map(x => x.map(Number)) }));
+    const hs = (d.hist || []).map(h => ({ at: +h.at, name: String(h.name), demo: !!h.demo, t: +h.t, dist: +h.dist, kcal: +h.kcal || 0, hr: +h.hr || 0, hrMax: +h.hrMax || 0, steps: +h.steps || 0, est: !!h.est, s: h.s.map(x => x.map(Number)) }));
     mine = [...ps, ...mine.filter(m => !ps.some(p => p.id === m.id))];
     hist = [...hs, ...hist.filter(h => !hs.some(x => x.at === h.at))].sort((a, b) => b.at - a.at);
     alert(save('plans', mine) && save('hist', hist) ? 'Záloha je načítaná.' : 'Zálohu sa nepodarilo uložiť.');

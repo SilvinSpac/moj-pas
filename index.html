@@ -56,7 +56,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
 /* súhrn v histórii */
 #hSum .seg button{padding:8px 2px;font-size:15px}
 .hnav{display:flex;align-items:center;justify-content:space-between;min-height:48px;margin:10px 0}.hnav b{flex:1;text-align:center}.hnav button{width:48px;font-size:22px;padding:0}
-.htiles{display:flex;gap:8px;margin-bottom:10px}.htiles button{flex:1;padding:10px 2px}.htiles .num{display:block;font-size:21px;margin-bottom:4px}.htiles .on{border-color:var(--acc)}
+.htiles{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.htiles button{flex:1 1 30%;padding:10px 2px}.htiles:has(:nth-child(4)) button{flex-basis:40%}.htiles .num{display:block;font-size:21px;margin-bottom:4px}.htiles .on{border-color:var(--acc)}
 .hplot{position:relative;margin:18px 0 0;padding-right:38px}
 .hgrid{position:absolute;inset:0 0 auto;height:150px}.hgrid i{position:absolute;left:0;right:38px;border-top:1px solid var(--line)}.hgrid span{position:absolute;left:100%;top:-9px;width:38px;text-align:right;font:12px/18px system-ui;color:var(--mut)}
 .hbars{position:relative;display:flex;height:150px}
@@ -151,7 +151,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
   <div class="row"><button id="bExp">Uložiť zálohu</button><button id="bImp">Načítať zálohu</button></div>
   <input id="fImp" type="file" accept=".json,application/json" hidden>
   <h2>Diagnostika</h2>
-  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.3</p>
+  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.4</p>
   <div class="row"><button id="bCopy">Kopírovať záznam</button><button id="bShare">Zdieľať záznam</button></div><pre id="log"></pre>
 </section>
 </main>
