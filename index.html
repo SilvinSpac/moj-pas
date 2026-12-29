@@ -1,64 +1,87 @@
 <!DOCTYPE html>
-<html lang="sk">
+<html lang="sk" translate="no">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10151a">
+<meta name="google" content="notranslate">
 <title>Môj pás</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <style>
-:root{--bg:#10151a;--card:#1a2129;--line:#2d3742;--tx:#f2f5f7;--mut:#9dabb8;--acc:#ffb224;--stop:#e5484d;--z:var(--mut)}
+:root{--bg:#10151a;--card:#1a2129;--line:#2d3742;--tx:#f2f5f7;--mut:#9dabb8;--acc:#ffb224;--stop:#e5484d;--z:var(--tx)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif;padding-bottom:84px}
 main{max-width:640px;margin:auto;padding:12px 16px}
-h1{font-size:22px;margin:8px 0 14px}h2{font-size:17px;margin:22px 0 8px}
+h1{font-size:22px;margin:8px 0 14px}h2{font-size:17px;margin:26px 0 8px}
 button,input,select{font:inherit;color:inherit}
 button{min-height:48px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
 button.pri{background:var(--acc);border-color:var(--acc);color:#1b1300;font-weight:700}
 button.stop{background:var(--stop);border-color:var(--stop);color:#fff;font-weight:700}
-button:focus-visible,input:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
 input,select{width:100%;min-height:46px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 input[type=checkbox]{width:24px;min-height:24px;flex:none;accent-color:var(--acc)}
-label{display:block;color:var(--mut);font-size:14px}
+label{display:block;color:var(--mut);font-size:14px;margin-bottom:10px}
 label.chk{display:flex;gap:12px;align-items:center;color:var(--tx);font-size:16px;margin:12px 0}
 .row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
 .mut{color:var(--mut);font-size:14px}
 .conn button{text-align:left;font-size:14px;line-height:1.3}
-.conn b{display:block;font-size:15px}
-.conn .on b{color:var(--acc)}
-#msg{margin:12px 0;padding:12px;border-radius:10px;background:#3a2d10;color:#ffdf9e}
-#msg.bad{background:#5a1a1d;color:#fff}
+.conn b{display:block;font-size:15px}.conn .on b{color:var(--acc)}
+#msg,#pMsg{padding:12px;border-radius:10px;background:#3a2d10;color:#ffdf9e}
+#msg{margin:12px 0}
+#msg.bad,#pMsg.bad{background:#5a1a1d;color:#fff}
 .num{font-variant-numeric:tabular-nums;font-weight:700;line-height:1}
-.speed{text-align:center;margin:18px 0 14px}
-.speed .num{font-size:min(34vw,150px);letter-spacing:-.03em}
-.speed .mut{margin-top:16px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;border-top:1px solid var(--line);padding-top:16px}
-.grid .num{font-size:min(11.5vw,50px)}
-#hrBox .num,#zone{color:var(--z)}
-#step{background:var(--card);border-radius:12px;padding:14px;margin:16px 0}
-#step .top{display:flex;justify-content:space-between;gap:10px;font-size:20px;font-weight:700}
-.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0}
-.bar i{display:block;height:100%;background:var(--acc);width:0}
-.ctl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
-.ctl button{min-height:64px;font-size:19px}.wide{grid-column:1/-1}
-#bStop{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));z-index:2}
+.pick{margin:28px 0 16px}.pick h1{font-size:30px;line-height:1.15;margin:0 0 6px}
+.big{width:100%;min-height:72px;font-size:21px;margin-bottom:12px}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;min-height:62px;border:0;border-radius:0;background:none;color:var(--mut);font-size:14px;padding:4px}
 nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+.seg button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
 .item{border-top:1px solid var(--line);padding:14px 0}
-.item h3{margin:0 0 4px;font-size:18px}
-.item .row{margin-top:10px}
+.item h3{margin:0 0 4px;font-size:18px}.item .row{margin-top:10px}
 .prof{width:100%;height:44px;display:block;margin-top:8px}
 .st{border-top:1px solid var(--line);padding:12px 0}
-.st .f{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin:8px 0}
+.st .f{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px}
 .st .b button{min-height:44px;padding:4px;font-size:14px}
-dialog{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:14px;max-width:480px;width:calc(100% - 32px)}
+dialog{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:14px;max-width:480px;width:calc(100% - 32px);max-height:calc(100% - 16px)}
 dialog::backdrop{background:#000a}
+#dAsk button{display:block;width:100%;margin-top:10px}
 #count{position:fixed;inset:0;background:#10151af2;display:grid;place-content:center;text-align:center;font-size:20px;z-index:5}
-#count .num{font-size:180px;color:var(--acc)}
+#count .num{font-size:min(180px,45vh);color:var(--acc)}
 pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--card);padding:10px;border-radius:8px;max-height:260px;overflow:auto}
+
+/* panel počas tréningu; základ je na výšku, nižšie je rozloženie na šírku */
+#panel{position:fixed;inset:0;z-index:4;background:var(--bg);display:grid;gap:10px;overflow:auto;
+ grid-template-rows:auto 1fr auto auto auto;
+ padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+.ptop{display:flex;align-items:center;gap:14px;min-height:44px}
+.ptop #pTotal{font-size:26px}.ptop #pNext{flex:1;min-width:0;color:var(--mut)}
+.ptop button{min-height:44px;font-size:14px}.ptop button.on{border-color:var(--acc);color:var(--acc)}
+.pmain{display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:18px 12px;text-align:center}
+.pmain .mid{grid-column:1/-1;order:-1}
+.pmain .num{font-size:min(20vw,96px)}.pmain .mid .num{font-size:min(27vw,130px)}
+#sName{font-size:20px;font-weight:700}
+#sTarget,#zone,#sIdx{margin-top:12px;min-height:22px}
+#hrBox .num,#zone{color:var(--z)}
+.pstat{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.pstat .num{font-size:23px}
+.pgraph{position:relative;min-height:46px}.pgraph .prof{margin:0}
+#pPos{position:absolute;top:0;bottom:0;left:0;background:#10151a99;border-right:3px solid var(--tx)}
+#pMsg{position:absolute;inset:0;padding:6px 12px;display:flex;align-items:center;line-height:1.2;font-size:15px}
+.pbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pbtn button{min-height:58px;font-size:17px;font-weight:700;padding:4px;line-height:1.15}
+#bStop{grid-column:1/-1}
+@media (orientation:landscape){
+ #panel{gap:6px}
+ .pmain{grid-template-columns:1fr 1.25fr 1fr;gap:12px}
+ .pmain .mid{grid-column:auto;order:0}
+ .pmain .num{font-size:min(23vh,13vw,170px)}.pmain .mid .num{font-size:min(29vh,15vw,210px)}
+ .pstat{justify-content:space-around;padding-top:6px}
+ .pstat>div{display:flex;align-items:baseline;gap:6px}
+ .pbtn{display:flex}.pbtn button{flex:1}#bStop{flex:1.5}
+}
 </style>
 </head>
 <body>
@@ -69,61 +92,84 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
     <button id="cHr"><b>Hodinky</b><span>Pripojiť</span></button>
   </div>
   <div id="msg" role="status" hidden></div>
-  <div class="speed"><div class="num" id="vSpeed">0,0</div><div class="mut">km/h <span id="vIncl"></span></div></div>
-  <div class="grid">
-    <div><div class="num" id="vTime">0:00</div><div class="mut">čas</div></div>
-    <div id="hrBox"><div class="num" id="vHr">–</div><div class="mut">tep <span id="zone"></span></div></div>
-    <div><div class="num" id="vDist">0,00</div><div class="mut">km</div></div>
-    <div><div class="num" id="vPace">–</div><div class="mut">min/km</div></div>
-  </div>
-  <div id="step" hidden>
-    <div class="top"><span id="sName"></span><span class="num" id="sLeft"></span></div>
-    <div id="sTarget"></div><div class="bar"><i id="sBar"></i></div>
-    <div class="mut" id="sNext"></div>
-  </div>
-  <div class="ctl">
-    <button id="bMinus">− 0,5 km/h</button><button id="bPlus">+ 0,5 km/h</button>
-    <button id="bStart" class="pri wide">Začať voľný beh</button>
-    <button id="bResume" class="pri wide">Pokračovať</button>
-    <button id="bStop" class="stop wide">STOP</button>
-  </div>
-  <p id="bPick"><button id="bClear">Zrušiť výber tréningu</button></p>
-  <p id="demoP"><button id="bDemo">Vyskúšať bez pásu (ukážka)</button></p>
+  <div class="pick" id="pick"></div>
+  <button id="bStart" class="pri big">Začať</button>
+  <div class="row"><button id="bChoose">Vybrať tréning</button><button id="bClear">Bez tréningu</button></div>
+  <p><button id="bDemo">Vyskúšať bez pásu (ukážka)</button></p>
 </section>
 
-<section id="t-plan" hidden>
-  <div id="planList"></div>
-  <div id="editor" hidden></div>
-</section>
+<section id="t-plan" hidden><div id="planList"></div><div id="editor" hidden></div></section>
 <section id="t-hist" hidden><h1>História</h1><div id="hist"></div></section>
 <section id="t-set" hidden>
   <h1>Nastavenia</h1>
   <div class="row">
     <label>Vek<input id="iAge" type="number" inputmode="numeric" min="10" max="99"></label>
-    <label>Maximálny tep<input id="iMax" type="number" inputmode="numeric" min="100" max="230"></label>
+    <label>Hmotnosť (kg)<input id="iKg" type="number" inputmode="decimal" min="30" max="250"></label>
   </div>
-  <p class="mut">Ak maximálny tep nevyplníte, použije sa odhad 220 mínus vek.</p>
-  <label>Najvyššia rýchlosť, ktorú smie aplikácia nastaviť (km/h)<input id="iLim" type="number" inputmode="decimal" step="0.5" min="1" max="20"></label>
-  <label class="chk"><input id="iVoice" type="checkbox">Hlasové pokyny</label>
+  <div class="row">
+    <label>Maximálny tep<input id="iMax" type="number" inputmode="numeric" min="100" max="230"></label>
+    <label>Upozorniť pri tepe<input id="iAlert" type="number" inputmode="numeric" min="80" max="230"></label>
+  </div>
+  <p class="mut">Po zadaní veku sa obe hodnoty tepu predvyplnia na 220 mínus vek. Hmotnosť slúži na odhad kalórií, bez nej sa ukážu kalórie z pásu.</p>
+  <h2>Rýchlosť</h2>
+  <label>Najvyššia rýchlosť, ktorú smie aplikácia nastaviť (km/h)<input id="iLim" inputmode="decimal"></label>
+  <label>Zrýchľovanie<select id="iRamp"><option value="slow">Pomalé (o 1 km/h za 5 sekúnd)</option><option value="mid">Stredné (o 1 km/h za 3 sekundy)</option><option value="fast">Rýchle (o 1 km/h za 2 sekundy)</option></select></label>
   <h2>Ovládanie pásu</h2>
   <p id="ctlState" class="mut"></p>
   <button id="bCtl"></button>
+  <h2>Zvuk</h2>
+  <label class="chk"><input id="iVoice" type="checkbox">Hlasové pokyny (aplikácia hovorí vám)</label>
+  <label class="chk"><input id="iCount" type="checkbox">Odpípať 3, 2, 1 pred zmenou kroku</label>
+  <h2>Hlasové povely (vy hovoríte aplikácii)</h2>
+  <label>Mikrofón<select id="iMic"><option value="off">Vypnutý</option><option value="tap">Počúva po ťuknutí na Mikrofón</option><option value="on">Počúva počas celého tréningu</option></select></label>
+  <p class="mut">Povel povedzte samostatne, jedným slovom. Zvuk na rozpoznanie spracúva Google cez internet. Na zastavenie sa nespoliehajte len na hlas.</p>
+  <button id="bMicTest">Vyskúšať mikrofón</button>
+  <p id="micOut" role="status"></p>
+  <details><summary style="padding:10px 0">Zoznam povelov a vlastné slová</summary>
+    <p class="mut">Viac slov oddeľte čiarkou.</p><div id="words"></div><button id="bWords">Obnoviť pôvodné slová</button>
+  </details>
+  <h2>Automatické pripojenie</h2>
+  <p class="mut" id="autoInfo"></p>
   <h2>Záloha</h2>
   <div class="row"><button id="bExp">Uložiť zálohu</button><button id="bImp">Načítať zálohu</button></div>
   <input id="fImp" type="file" accept=".json,application/json" hidden>
   <h2>Diagnostika</h2>
-  <p class="mut">Ak niečo nefunguje, skopírujte tento záznam a pošlite ho Claudovi.</p>
-  <button id="bCopy">Kopírovať záznam</button><pre id="log"></pre>
+  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2</p>
+  <div class="row"><button id="bCopy">Kopírovať záznam</button><button id="bShare">Zdieľať záznam</button></div><pre id="log"></pre>
 </section>
 </main>
 <nav>
-  <button data-t="run" class="on">Beh</button><button data-t="plan">Tréningy</button>
+  <button data-t="run" class="on">Štart</button><button data-t="plan">Tréningy</button>
   <button data-t="hist">História</button><button data-t="set">Nastavenia</button>
 </nav>
+
+<div id="panel" hidden>
+  <div class="ptop"><span class="num" id="pTotal"></span><span id="pNext"></span><button id="bMic">Mikrofón</button></div>
+  <div class="pmain">
+    <div><div class="mut">rýchlosť km/h</div><div class="num" id="vSpeed">0,0</div><div id="sTarget"></div></div>
+    <div class="mid"><div id="sName"></div><div class="num" id="sLeft"></div><div class="mut" id="sIdx"></div></div>
+    <div id="hrBox"><div class="mut">tep</div><div class="num" id="vHr">–</div><div id="zone"></div></div>
+  </div>
+  <div class="pstat">
+    <div><div class="num" id="vTime"></div><div class="mut">čas</div></div>
+    <div><div class="num" id="vDist"></div><div class="mut">km</div></div>
+    <div><div class="num" id="vKcal"></div><div class="mut">kcal</div></div>
+    <div><div class="num" id="vIncl"></div><div class="mut">sklon %</div></div>
+    <div><div class="num" id="vPace"></div><div class="mut">min/km</div></div>
+  </div>
+  <div class="pgraph"><div id="pProf"></div><div id="pPos"></div><div id="pMsg" role="status" hidden></div></div>
+  <div class="pbtn">
+    <button id="bMinus">Rýchlosť −1</button><button id="bPlus">Rýchlosť +1</button>
+    <button id="bDown">Sklon −1</button><button id="bUp">Sklon +1</button>
+    <button id="bSkip">Preskočiť</button><button id="bPause">Pauza</button><button id="bResume" class="pri">Pokračovať</button>
+    <button id="bStop" class="stop">STOP</button>
+  </div>
+</div>
 <div id="count" hidden><div class="num"></div><div>Pás sa rozbehne. Ťuknutím zrušíte.</div></div>
+<dialog id="dAsk"></dialog>
 <dialog id="dCtl"><form method="dialog">
   <h2 style="margin-top:0">Zapnúť ovládanie pásu</h2>
-  <p>Aplikácia bude môcť pás spustiť a meniť jeho rýchlosť. Prvý test spravte s prázdnym pásom.</p>
+  <p>Aplikácia bude môcť pás spustiť, zastaviť a meniť jeho rýchlosť a sklon. Potvrďte všetky tri body:</p>
   <label class="chk"><input type="checkbox">Na páse nikto nestojí a v okolí nie sú deti ani zvieratá.</label>
   <label class="chk"><input type="checkbox">Bezpečnostný kľúč mám po ruke a viem ním pás zastaviť.</label>
   <label class="chk"><input type="checkbox">Viem, že pri výpadku Bluetooth aplikácia pás nezastaví.</label>
