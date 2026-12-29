@@ -356,7 +356,7 @@ function ask(title, text, opts) {
   return new Promise(res => {
     let v = 'x';
     d.onclick = e => { if (e.target.dataset.v) { v = e.target.dataset.v; d.close(); res(v); } };
-    d.onclose = () => res(v);
+    d.onclose = () => { if (!d.open) res(v); }; // udalosť príde neskôr, vtedy už môže byť otvorená ďalšia otázka
     d.showModal();
   });
 }
@@ -366,7 +366,13 @@ async function fullPanel(on) {
 }
 $('bStart').onclick = async () => {
   if (run.state !== 'idle') return;
-  if (!tm) { await pickTm(); if (tm) msg('Pás je pripojený. Ťuknite znova na Začať.'); return; }
+  if (!tm) {
+    const a = await ask('Pás nie je pripojený', 'Zapnite pás a zatvorte FitShow. Potom v zozname vyberte zariadenie, ktorého názov sa začína na FS-.', [['tm', 'Pripojiť pás'], ['demo', 'Vyskúšať na virtuálnom páse'], ['x', 'Zrušiť']]);
+    if (a === 'demo' && !tm) return $('bDemo').onclick();
+    if (a === 'tm' && !tm) await pickTm();
+    if (a !== 'x' && tm) msg('Pás je pripojený. Ťuknite znova na Začať.');
+    return;
+  }
   if (!curHr()) {
     const a = await ask('Pripojte hodinky', hrDev ? 'Hodinky sú pripojené, ale neposielajú tep. Skontrolujte, či je na nich zapnuté vysielanie tepu.' : 'Na hodinkách zapnite vysielanie tepu a pripojte ich.', [['hr', 'Pripojiť hodinky'], ['no', 'Pokračovať bez hodiniek'], ['x', 'Zrušiť']]);
     if (a === 'x') return;
@@ -431,7 +437,7 @@ function finish(done) {
 $('bStop').onclick = () => finish(false);
 $('bPause').onclick = pause;
 const kcal = () => Math.round(set.kg ? run.kcal : run.tkcal);
-const record = () => ({ at: run.at, name: run.plan?.name || 'Voľný tréning', demo: run.demo, t: Math.round(run.t), dist: Math.round(run.dist), kcal: kcal(), hr: run.hrN ? Math.round(run.hrS / run.hrN) : 0, hrMax: run.hrMax, s: run.samples });
+const record = () => ({ at: run.at, name: run.plan?.name || 'Voľný tréning', pid: run.plan?.id, demo: run.demo, t: Math.round(run.t), dist: Math.round(run.dist), kcal: kcal(), hr: run.hrN ? Math.round(run.hrS / run.hrN) : 0, hrMax: run.hrMax, s: run.samples });
 
 function beltStopped(why) {
   if (run.state !== 'running') return;
@@ -726,22 +732,60 @@ function profile(p) {
   const T = total(p), m = Math.max(...p.steps.map(s => s.speed), 1); let x = 0;
   return `<svg class="prof" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">${p.steps.map(s => { const w = s.dur / T * 100, h = s.speed / m * 20, r = `<rect x="${x}" y="${20 - h}" width="${Math.max(w - .4, .2)}" height="${h}" fill="#ffb224"/>`; x += w; return r; }).join('')}</svg>`;
 }
+/* Koľkokrát a kedy naposledy sa tréning cvičil. Staršie záznamy nemajú pid, tie sa hľadajú podľa názvu. */
+function usage(p) {
+  const a = hist.filter(h => !h.demo && (h.pid ? h.pid === p.id : h.name === p.name));
+  return { n: a.length, last: Math.max(0, ...a.map(h => h.at)) };
+}
+const byName = (a, b) => a.p.name.localeCompare(b.p.name, 'sk', { numeric: true });
+const SORTS = {
+  used: ['Najčastejšie používané', (a, b) => b.n - a.n || b.last - a.last],
+  last: ['Naposledy cvičené', (a, b) => b.last - a.last],
+  name: ['Názov (A – Z)', byName],
+  short: ['Dĺžka: od najkratšieho', (a, b) => a.t - b.t],
+  long: ['Dĺžka: od najdlhšieho', (a, b) => b.t - a.t],
+  slow: ['Najvyššia rýchlosť: od najpomalšieho', (a, b) => a.v - b.v],
+  fast: ['Najvyššia rýchlosť: od najrýchlejšieho', (a, b) => b.v - a.v],
+};
+const LENS = { '': 'Každá dĺžka', a: 'Do 20 minút', b: '20 až 30 minút', c: 'Nad 30 minút' };
+const INCS = { '': 'So sklonom aj bez', y: 'So sklonom', n: 'Bez sklonu' };
+let flt = { len: '', inc: '', lim: false }; // filtre platia do zatvorenia aplikácie, zoradenie sa pamätá
+const isFav = id => (set.fav || []).includes(id);
+function planOk({ p, t, v }) {
+  const inc = p.steps.some(s => s.incl > 0);
+  return (!flt.len || flt.len === (t <= 1200 ? 'a' : t <= 1800 ? 'b' : 'c')) && (!flt.inc || (flt.inc === 'y') === inc) && (!flt.lim || v <= set.limit);
+}
 function drawPlans() {
   $('editor').hidden = true; $('planList').hidden = false;
-  const it = (p, own) => {
-    const mx = Math.max(...p.steps.map(s => s.speed));
-    return `<div class="item"><h3>${esc(p.name)}</h3><div class="mut">${hms(total(p))}, ${p.steps.length} krokov, najviac ${nf(mx)} km/h${mx > set.limit ? `. Je to nad váš limit ${nf(set.limit)} km/h, pred štartom si vyberiete úpravu` : ''}</div>${profile(p)}
+  const sort = SORTS[set.sort] ? set.sort : 'used', opts = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${Array.isArray(l) ? l[0] : l}</option>`).join('');
+  const every = [...mine.map(p => ({ p, own: true })), ...PRESETS.map(p => ({ p }))].filter(x => kindOf(x.p) === planKind).map(x => ({ ...x, ...usage(x.p), t: total(x.p), v: topSpeed(x.p) }));
+  const list = every.filter(planOk).sort((a, b) => SORTS[sort][1](a, b) || byName(a, b)), hidden = every.length - list.length;
+  const part = (title, a, none = '') => a.length ? `<h2>${title}</h2>${a.map(x => it(x.p, x.own, x)).join('')}` : none && `<h2>${title}</h2>${none}`;
+  const it = (p, own, u) => {
+    const mx = Math.max(...p.steps.map(s => s.speed)), fav = isFav(p.id);
+    return `<div class="item"><div class="ihead"><h3>${esc(p.name)}</h3><button data-a="fav" data-id="${p.id}" class="star${fav ? ' on' : ''}" aria-pressed="${fav}" aria-label="Obľúbený tréning">${fav ? '★' : '☆'}</button></div>${u.n ? `<div class="mut">Cvičené ${u.n}×, naposledy ${new Date(u.last).toLocaleDateString('sk')}</div>` : ''}<div class="mut">${hms(total(p))}, ${p.steps.length} krokov, najviac ${nf(mx)} km/h${mx > set.limit ? `. Je to nad váš limit ${nf(set.limit)} km/h, pred štartom si vyberiete úpravu` : ''}</div>${profile(p)}
     <div class="row"><button class="pri" data-a="use" data-id="${p.id}">Vybrať</button><button data-a="edit" data-id="${p.id}">${own ? 'Upraviť' : 'Kopírovať a upraviť'}</button>${own ? `<button data-a="del" data-id="${p.id}">Zmazať</button>` : ''}</div></div>`;
   };
   $('planList').innerHTML = `<h1>Tréningy</h1><div class="row"><button class="pri" data-a="new">Nový tréning</button><button data-a="gen">Nové intervaly</button></div>
     <div class="row seg" style="margin-top:16px">${[['walk', 'Chôdza'], ['run', 'Beh']].map(([k, l]) => `<button data-a="kind" data-id="${k}" class="${k === planKind ? 'on' : ''}" aria-pressed="${k === planKind}">${l}</button>`).join('')}</div>
-    <h2>Moje</h2>${mine.filter(p => kindOf(p) === planKind).map(p => it(p, true)).join('') || '<p class="mut">Tu zatiaľ nemáte vlastný tréning. Vytvorte nový, alebo si skopírujte hotový.</p>'}<h2>Hotové</h2>${PRESETS.filter(p => p.kind === planKind).map(p => it(p)).join('')}`;
+    <label style="margin-top:14px">Zoradiť podľa<select data-f="sort">${opts(SORTS, sort)}</select></label>
+    <div class="row"><label>Dĺžka<select data-f="len">${opts(LENS, flt.len)}</select></label><label>Sklon<select data-f="inc">${opts(INCS, flt.inc)}</select></label></div>
+    <label class="chk" style="margin-top:0"><input type="checkbox" data-f="lim"${flt.lim ? ' checked' : ''}>Len do môjho limitu ${nf(set.limit)} km/h</label>
+    ${hidden ? `<div class="row" style="align-items:center"><span class="mut">Filter skryl: ${hidden}</span><button data-a="nofilter">Zrušiť filtre</button></div>` : ''}
+    ${part('Obľúbené', list.filter(x => isFav(x.p.id)))}${part('Moje', list.filter(x => x.own && !isFav(x.p.id)), every.some(x => x.own) ? '' : '<p class="mut">Tu zatiaľ nemáte vlastný tréning. Vytvorte nový, alebo si skopírujte hotový.</p>')}${part('Hotové', list.filter(x => !x.own && !isFav(x.p.id)))}`;
 }
+$('planList').onchange = e => {
+  const k = e.target.dataset.f; if (!k) return;
+  if (k === 'sort') { set.sort = e.target.value; save('set', set); } else flt[k] = k === 'lim' ? e.target.checked : e.target.value;
+  drawPlans();
+};
 let ed = null;
 $('planList').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const id = b.dataset.id, own = mine.find(p => p.id === id), p = own || PRESETS.find(x => x.id === id);
   if (b.dataset.a === 'kind') { planKind = id; drawPlans(); }
+  if (b.dataset.a === 'nofilter') { flt = { len: '', inc: '', lim: false }; drawPlans(); }
+  if (b.dataset.a === 'fav') { set.fav = isFav(id) ? set.fav.filter(x => x !== id) : [...(set.fav || []), id]; save('set', set); drawPlans(); }
   if (b.dataset.a === 'use') { if (run.state !== 'idle') { tab('run'); return msg('Najprv ukončite prebiehajúci tréning.'); } plan = p; tab('run'); }
   if (b.dataset.a === 'edit') { ed = structuredClone(p); ed.kind = kindOf(p); if (!own) { ed.id = 'm' + Date.now(); ed.name += ' (moje)'; } drawEd(); }
   if (b.dataset.a === 'del' && confirm(`Zmazať tréning „${p.name}“?`)) { mine = mine.filter(x => x !== p); if (plan === p) plan = null; save('plans', mine); drawPlans(); }
@@ -908,7 +952,7 @@ $('bCtl').onclick = () => {
   boxes.forEach(b => { b.checked = false; }); yes.disabled = true; dlg.returnValue = ''; dlg.showModal();
 };
 $('bExp').onclick = () => {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ plans: mine, hist })], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ plans: mine, hist, fav: set.fav || [] })], { type: 'application/json' }));
   a.download = 'moj-pas-zaloha.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 $('bImp').onclick = () => $('fImp').click();
@@ -917,9 +961,10 @@ $('fImp').onchange = async e => {
     const d = JSON.parse(await e.target.files[0].text());
     const ps = (d.plans || []).map((p, i) => ({ id: /^m\w+$/.test(p.id) ? p.id : 'm' + Date.now() + i, kind: p.kind === 'walk' || p.kind === 'run' ? p.kind : undefined, name: String(p.name).slice(0, 60), steps: p.steps.map(s => ({ name: String(s.name).slice(0, 40), dur: +s.dur, speed: +s.speed, incl: +s.incl || 0 })) }));
     if (ps.some(p => !p.steps.length || p.steps.some(badStep))) throw Error('neplatný tréning');
-    const hs = (d.hist || []).map(h => ({ at: +h.at, name: String(h.name), demo: !!h.demo, t: +h.t, dist: +h.dist, kcal: +h.kcal || 0, hr: +h.hr || 0, hrMax: +h.hrMax || 0, steps: +h.steps || 0, est: !!h.est, s: h.s.map(x => x.map(Number)) }));
+    const hs = (d.hist || []).map(h => ({ at: +h.at, name: String(h.name), pid: /^\w+$/.test(h.pid || '') ? h.pid : undefined, demo: !!h.demo, t: +h.t, dist: +h.dist, kcal: +h.kcal || 0, hr: +h.hr || 0, hrMax: +h.hrMax || 0, steps: +h.steps || 0, est: !!h.est, s: h.s.map(x => x.map(Number)) }));
     mine = [...ps, ...mine.filter(m => !ps.some(p => p.id === m.id))];
     hist = [...hs, ...hist.filter(h => !hs.some(x => x.at === h.at))].sort((a, b) => b.at - a.at);
+    if (Array.isArray(d.fav)) { set.fav = [...new Set([...(set.fav || []), ...d.fav.filter(x => /^\w+$/.test(x))])]; save('set', set); }
     alert(save('plans', mine) && save('hist', hist) ? 'Záloha je načítaná.' : 'Zálohu sa nepodarilo uložiť.');
   } catch (err) { alert('Súbor sa nedá načítať: ' + err.message); }
   e.target.value = '';
