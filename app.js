@@ -40,7 +40,7 @@ function say(t) {
 }
 
 /* ---------- dáta ---------- */
-const set = Object.assign({ age: null, max: null, limit: 10, voice: true, control: false, kg: null, alert: null, ramp: 'mid', count: false, mic: 'off', words: {} }, load('set', {}));
+const set = Object.assign({ age: null, max: null, limit: 10, voice: true, control: false, kg: null, alert: null, ramp: 'mid', count: false, mic: 'off', words: {}, wide: true }, load('set', {}));
 if (set.v !== 2) { set.v = 2; if (set.age) set.max = set.alert = 220 - set.age; save('set', set); }
 const S = (name, min, speed, incl = 0) => ({ name, dur: Math.round(min * 60), speed, incl });
 const rep = (n, ...a) => Array.from({ length: n }, () => a.map(x => ({ ...x }))).flat();
@@ -141,29 +141,35 @@ class BleTreadmill extends Treadmill {
   get canCtl() { return !!this.cp && set.control; }
   close() { this.live = false; this.dev.gatt.disconnect(); }
 }
-/* Ukážka: hovorí rovnakými bajtmi ako skutočný pás. */
+/* Virtuálny pás: hovorí rovnakými bajtmi a má rovnaké rozsahy a oneskorenia ako skutočný FS-BCCF3D. */
 class DemoTreadmill extends Treadmill {
   constructor() {
-    super(); this.name = 'Ukážka'; this.demo = true; this.canCtl = true; this.t = 0; this.v = 0; this.m = 0; this.inc = 0;
-    this.iRange = { min: 0, max: 12, inc: 1 };
+    super(); this.name = 'Virtuálny pás'; this.demo = true; this.canCtl = true; this.t = 0; this.v = 0; this.m = 0; this.inc = 0; this.kc = 0;
+    this.range = { min: 1, max: 14, inc: 0.1 }; this.iRange = { min: 0, max: 15, inc: 1 };
     this.timer = setInterval(() => {
-      this.v = Math.abs(this.t - this.v) < .4 ? this.t : this.v + Math.sign(this.t - this.v) * .4;
-      this.m += this.v / 3.6 * .5 * FAST;
-      const d = new DataView(new ArrayBuffer(11));
-      d.setUint16(0, 0x0c, true); d.setUint16(2, Math.round(this.v * 100), true);
+      const was = this.v, s = this.t ? .4 : .25; // zastavenie zo 4 km/h trvá asi 8 sekúnd
+      this.v = Math.abs(this.t - this.v) < s ? this.t : this.v + Math.sign(this.t - this.v) * s;
+      this.m += this.v / 3.6 * .5 * FAST; this.kc += this.v * .5 / 60 * FAST;
+      const d = new DataView(new ArrayBuffer(19));
+      d.setUint16(0, 0x058c, true); d.setUint16(2, Math.round(this.v * 100), true);
       d.setUint16(4, this.m & 65535, true); d.setUint8(6, this.m >> 16); d.setInt16(7, this.inc * 10, true);
+      d.setUint16(11, this.kc, true); d.setUint16(13, 65535, true); d.setUint8(15, 255);
       this.onData(d);
-      hrNow = Math.round(85 + this.v * 9 + this.inc * 2 + Math.random() * 3); hrAt = Date.now();
+      if (was > 0 && this.v === 0) { this.inc = 0; this.status(2, 1); }
+      if (!hrDev) { hrNow = Math.round(85 + this.v * 9 + this.inc * 2 + Math.random() * 3); hrAt = Date.now(); }
     }, 500);
   }
+  status(...b) { this.onStatus(new DataView(new Uint8Array(b).buffer)); }
   async write(b) {
     const v = b[1] | b[2] << 8;
-    if (b[0] === 7) this.t = 1; if (b[0] === 8) this.t = 0; if (b[0] === 2) this.t = v / 100; if (b[0] === 3) this.inc = v / 10;
+    if (b[0] === 7) { this.status(4); clearTimeout(this.go); this.go = setTimeout(() => { this.t = 1; }, 3000); }
+    if (b[0] === 8) { clearTimeout(this.go); this.t = 0; }
+    if (b[0] === 2) this.t = v / 100;
+    if (b[0] === 3) this.inc = v / 10;
     setTimeout(() => this.onReply(new DataView(new Uint8Array([0x80, b[0], 1]).buffer)), 30);
   }
-  close() { this.live = false; clearInterval(this.timer); hrNow = 0; }
+  close() { this.live = false; clearInterval(this.timer); clearTimeout(this.go); if (!hrDev) hrNow = 0; }
 }
-
 /* ---------- pripojenie ---------- */
 let tm = null, hrDev = null, hrNow = 0, hrAt = 0;
 let FAST = 1; // iba na testovanie ukážky
@@ -174,13 +180,17 @@ function bleOk() {
   msg('Tento prehliadač nevie Bluetooth. Otvorte aplikáciu v Chrome na Androide cez adresu https.', true); return false;
 }
 async function openTm(dev) {
-  chip('cTm', 'Pás', 'Pripájam…');
+  if (!tm) chip('cTm', 'Pás', 'Pripájam…');
   const t = new BleTreadmill();
   try {
     await t.connect(dev);
+    if (tm) { // medzitým sa zapol virtuálny pás alebo sa pripojil ten istý
+      t.live = false; if (tm.dev !== dev) dev.gatt.disconnect();
+      return tm.dev === dev;
+    }
     tm = t; chip('cTm', t.name, 'Pripojený', true); msg(''); draw(); return true;
   } catch (e) {
-    t.live = false; log('Pás: ' + e.message); chip('cTm', 'Pás', 'Pripojiť'); return false;
+    t.live = false; log('Pás: ' + e.message); if (!tm) chip('cTm', 'Pás', 'Pripojiť'); return false;
   }
 }
 function bindTm(dev) {
@@ -188,7 +198,7 @@ function bindTm(dev) {
   dev._l = true;
   dev.addEventListener('gattserverdisconnected', async () => {
     if (!tm || tm.dev !== dev) return;
-    tm.live = false; tm.waiter?.(-1); tm = null; run.hold = true; run.token++; run.goal = run.inclGoal = null;
+    tm.live = false; tm.waiter?.(-1); tm = null; run.hold = true; run.token++; run.cmdAt = 0; run.goal = run.inclGoal = null;
     if (run.state === 'running' || run.state === 'waiting') run.state = 'paused';
     chip('cTm', 'Pás', 'Odpojený, skúšam znova…');
     msg('Spojenie s pásom vypadlo. Pás môže ďalej bežať, zastavte ho tlačidlom na páse.', true); say('Spojenie s pásom vypadlo.'); draw();
@@ -234,8 +244,11 @@ $('cHr').onclick = () => {
   if (!hrDev) return pickHr();
   const d = hrDev; hrDev = null; d.gatt.disconnect(); hrNow = 0; chip('cHr', 'Hodinky', 'Pripojiť');
 };
-$('bDemo').onclick = () => { tm = new DemoTreadmill(); chip('cTm', 'Ukážka', 'Ťuknutím ukončíte', true); msg('Ukážka: hodnoty sú vymyslené, nič sa neposiela do pásu.'); draw(); };
-
+$('bDemo').onclick = async () => {
+  const a = await ask('Virtuálny pás', 'Správa sa ako váš pás, ale nič sa nehýbe. Ak pripojíte hodinky, tep bude skutočný, inak je vymyslený.', [['1', 'Bežná rýchlosť'], ['10', 'Tréning beží 10× rýchlejšie'], ['x', 'Zrušiť']]);
+  if (a === 'x' || tm) return;
+  FAST = +a; tm = new DemoTreadmill(); chip('cTm', 'Virtuálny pás', 'Ťuknutím ukončíte', true); msg('Virtuálny pás je pripravený. Do skutočného pásu sa nič neposiela.'); draw();
+};
 /* Pripojenie bez výberu zariadenia. Chrome to dovolí, len ak si pamätá povolenia (getDevices). */
 let autoInfo = 'Najprv raz pripojte pás a hodinky ručne.';
 async function waitNear(dev) {
@@ -288,7 +301,7 @@ function fitSpeed(v) {
 /* now = spomalenie na žiadosť človeka sa pošle hneď celé */
 function setGoal(v, now) {
   if (!ctl() || run.state !== 'running') return;
-  if (run.goal === null) run.cmd = tm.speed;
+  if (run.goal === null) run.cmd = lagging() ? Math.min(run.cmd, tm.speed) : tm.speed;
   run.goal = fitSpeed(v); run.jump = !!now && run.goal < run.cmd; run.nextAt = 0;
   drive();
 }
@@ -307,7 +320,7 @@ async function drive() {
       run.nextAt = performance.now() + 1000;
       const r = await t.cmd([2, ...le16(Math.round(v * 100))]);
       if (!ok()) return;
-      if (r === 1) { run.cmd = v; if (run.goal !== null && Math.abs(v - run.goal) < .01) { run.goal = null; run.jump = false; } }
+      if (r === 1) { run.cmd = v; run.cmdAt = performance.now(); if (run.goal !== null && Math.abs(v - run.goal) < .01) { run.goal = null; run.jump = false; } }
       else if (r !== -1) { run.goal = null; msg('Pás nepotvrdil zmenu rýchlosti. Nastavte ju tlačidlami na páse.', true); }
     }
     if (run.inclGoal !== null && ctl() && run.state === 'running') {
@@ -349,7 +362,7 @@ function ask(title, text, opts) {
 }
 async function fullPanel(on) {
   try { if (on) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); else if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) { log('Celá obrazovka: ' + e.message); }
-  try { if (on) await screen.orientation.lock('landscape'); else screen.orientation.unlock(); } catch (e) { log('Otočenie: ' + e.message); }
+  try { if (on) { if (set.wide) { await screen.orientation.lock('landscape'); log('Otočenie: telefón sa otočil'); } } else screen.orientation.unlock(); } catch (e) { log('Otočenie: ' + e.message); }
 }
 $('bStart').onclick = async () => {
   if (run.state !== 'idle') return;
@@ -369,6 +382,7 @@ $('bStart').onclick = async () => {
   }
   if (!tm || run.state !== 'idle') return;
   Object.assign(run, { state: 'waiting', hold: false, t: 0, dist: 0, step: 0, st: 0, samples: [], nextS: 0, hrS: 0, hrN: 0, hrMax: 0, at: Date.now(), demo: !!tm.demo, warn10: false, beeped: 9, hrWarn: 0, plan: p, limit: lim, goal: null, inclGoal: null, incl: null, kcal: 0, tkcal: 0, slowing: false });
+  run.out = []; run.changed = false; run.cmdAt = 0; run.seg = null; beginStep();
   $('pProf').innerHTML = p ? profile(p) : '';
   msg(''); wake(); draw(); beep(); fullPanel(true); micSync();
   if (tm.speed > 0) return onSpeed();
@@ -396,11 +410,12 @@ function pause() {
 }
 function endRun() {
   run.state = 'idle'; run.limit = 0; run.goal = run.inclGoal = null;
-  lock?.release?.(); lock = null; fullPanel(false); micSync(); draw();
+  lock?.release?.(); lock = null; fullPanel(false); micSync(); drawOffer(); draw();
 }
 function finish(done) {
   if (run.state === 'idle') return;
   run.token++;
+  if (run.t >= 10) makeDraft(done);
   const t = tm, stop = t && t.canCtl; // STOP pás zastaví aj vtedy, keď ho aplikácia práve neriadi
   $('count').click();
   endRun();
@@ -420,7 +435,7 @@ const record = () => ({ at: run.at, name: run.plan?.name || 'Voľný tréning', 
 
 function beltStopped(why) {
   if (run.state !== 'running') return;
-  run.state = 'paused'; run.hold = true; run.token++; run.goal = run.inclGoal = null; run.slowing = tm.speed > 0;
+  run.state = 'paused'; run.hold = true; run.token++; run.cmdAt = 0; run.goal = run.inclGoal = null; run.slowing = tm.speed > 0;
   msg(why + ' Meranie je pozastavené.'); say('Pauza.'); draw();
 }
 function onSpeed() {
@@ -431,17 +446,80 @@ function onSpeed() {
     announce(); draw();
   } else if (tm.speed === 0 && run.state === 'running') beltStopped('Pás stojí.');
 }
+/* ---------- skutočný priebeh tréningu ----------
+   seg = práve bežiaci úsek, segs = predošlé úseky toho istého kroku, out = hotové kroky.
+   Zmena počas kroku ho rozdelí; do 15 sekúnd od začiatku úseku sa iba prepíše jeho hodnota. */
+const r1 = v => Math.round(v * 10) / 10;
+function beginStep() {
+  const s = run.plan?.steps[run.step]; if (!s) return;
+  run.segs = []; run.offT = 0; run.v0 = r1(tm.speed);
+  run.seg = { name: s.name, dur: 0, speed: r1(ctl() ? fitSpeed(s.speed) : s.speed), incl: s.incl || 0 };
+}
+function userChange(c) {
+  const g = run.seg; if (!g || Object.keys(c).every(k => c[k] === g[k])) return;
+  run.changed = true;
+  if (g.dur >= 15) { run.segs.push(g); run.seg = { ...g, dur: 0, ...c }; } else Object.assign(g, c);
+}
+/* Úseky kroku na uloženie. Preskočený krok má skutočnú dĺžku, inak sa zachová plánovaná. */
+function stepParts(skipped) {
+  const a = [...run.segs, run.seg].map(g => ({ ...g, dur: Math.round(g.dur) })), res = [];
+  if (!skipped) a.at(-1).dur = Math.max(0, run.plan.steps[run.step].dur - a.slice(0, -1).reduce((n, g) => n + g.dur, 0));
+  for (const g of a) {
+    const b = res.at(-1);
+    if (b && (g.dur < 5 || (b.speed === g.speed && b.incl === g.incl))) b.dur += g.dur;
+    else if (g.dur >= 5) res.push(g);
+  }
+  return res;
+}
+/* Rýchlosť zmenená tlačidlami na samotnom páse: ustálená aspoň 6 sekúnd mimo cieľa */
+function watchBelt(dt) {
+  const v = r1(tm.speed);
+  // bez riadenia aplikáciou nie je zmenou rozbeh pásu ani rýchlosť, ktorá ostala z predošlého kroku
+  if (!ctl() && (v === run.v0 || v <= tm.range.min)) { run.offT = 0; return; }
+  if (run.goal !== null || run.busy || v !== run.offV || Math.abs(v - run.seg.speed) < .15) { run.offV = v; run.offT = 0; return; }
+  run.offT += dt;
+  if (run.offT >= 6) { run.offT = 0; userChange({ speed: v }); }
+}
+let draft = load('draft', null);
+function makeDraft(closed) {
+  if (!run.plan || !run.changed) return;
+  const steps = closed ? run.out : [...run.out, ...stepParts(false), ...run.plan.steps.slice(run.step + 1).map(s => ({ ...s }))];
+  const key = a => JSON.stringify(a.map(s => [s.dur, s.speed, s.incl || 0]));
+  if (!steps.length || key(steps) === key(run.plan.steps)) return; // zmena sa vrátila späť
+  const n = run.plan.name;
+  draft = { from: run.plan.id, was: total(run.plan), kind: kindOf(run.plan), name: / – upravený$/.test(n) ? n : n.slice(0, 48) + ' – upravený', steps };
+  save('draft', draft);
+}
+function drawOffer() {
+  $('offer').hidden = !draft; if (!draft) return;
+  const own = mine.some(p => p.id === draft.from);
+  $('offer').innerHTML = `<h2 style="margin-top:0">Uložiť upravený tréning?</h2><p class="mut">Počas tréningu ste ho zmenili. Nová verzia trvá ${hms(total(draft))} (predtým ${hms(draft.was)}), najviac ${nf(topSpeed(draft))} km/h.</p>${profile(draft)}
+   <label style="margin-top:12px">Názov<input id="oName" maxlength="60" value="${esc(draft.name)}"></label>
+   <button class="pri" data-o="new">Uložiť ako nový</button>${own ? '<button data-o="over">Prepísať pôvodný</button>' : ''}<button data-o="edit">Upraviť pred uložením</button><button data-o="no">Neukladať</button>`;
+}
+function endDraft() { draft = null; try { localStorage.removeItem('draft'); } catch {} drawOffer(); }
+$('offer').onclick = e => {
+  const o = e.target.dataset.o; if (!o) return;
+  const p = { id: 'm' + Date.now(), kind: draft.kind, name: $('oName').value.trim() || draft.name, steps: draft.steps };
+  if (o === 'no') return endDraft();
+  if (o === 'edit') { tab('plan'); ed = structuredClone(p); ed.draft = true; return drawEd(); } // ponuka zostane, kým sa tréning neuloží
+  const i = o === 'over' ? mine.findIndex(x => x.id === draft.from) : -1;
+  if (i >= 0) { p.id = draft.from; if (p.name === draft.name) p.name = mine[i].name; mine[i] = p; } else mine.unshift(p);
+  if (!save('plans', mine)) { alert('Tréning sa nepodarilo uložiť.'); return; }
+  plan = p; planKind = p.kind; endDraft(); msg(`Tréning „${p.name}“ je uložený medzi vašimi.`); draw();
+};
 function announce() {
-  const s = run.plan?.steps[run.step];
-  if (!s) return;
+  const s = run.seg; // po pauze platí naposledy zvolená rýchlosť a sklon
+  if (!run.plan || !s) return;
   say(`${s.name}. ${nf(s.speed)} kilometra za hodinu.` + (s.incl ? ` Sklon ${nf(s.incl, 0)} percent.` : ''));
   setGoal(s.speed);
-  if (run.plan.steps.some(x => x.incl)) setIncl(s.incl || 0);
+  if (s.incl || run.changed || run.plan.steps.some(x => x.incl)) setIncl(s.incl);
 }
-function nextStep() {
+function nextStep(skipped) {
+  run.out.push(...stepParts(skipped)); if (skipped) run.changed = true;
   run.st = 0; run.warn10 = false; run.beeped = 9;
   if (run.step + 1 >= run.plan.steps.length) return finish(true);
-  run.step++; announce();
+  run.step++; beginStep(); announce();
 }
 function tick() {
   const now = performance.now(), dt = Math.min((now - last) / 1000, 2) * (run.demo ? FAST : 1); // po uspatí telefónu sa kroky nepreskočia
@@ -460,7 +538,7 @@ function tick() {
   drive();
   const st = run.plan?.steps;
   if (!st) return;
-  run.st += dt;
+  run.st += dt; run.seg.dur += dt; watchBelt(dt / (run.demo ? FAST : 1));
   const s = st[run.step], n = st[run.step + 1], left = s.dur - run.st;
   if (left <= 10 && left > 0 && s.dur > 20 && !run.warn10) { run.warn10 = true; say(n ? `O desať sekúnd ${nf(n.speed)}.` : 'O desať sekúnd koniec.'); }
   if (set.count && s.dur >= 10 && left > 0 && left <= 3 && Math.ceil(left) < run.beeped) { run.beeped = Math.ceil(left); beep(660); }
@@ -469,17 +547,21 @@ function tick() {
 
 /* ---------- povely: rovnaké pre tlačidlá aj hlas ---------- */
 const canNow = () => { if (ctl() && run.state === 'running') return true; msg('Aplikácia teraz pás neriadi.'); return false; };
+/* Pás za príkazom chvíľu mešká. Počíta sa od poslednej poslanej rýchlosti, inak by „uber“ počas spomaľovania mohlo pridať. */
+const lagging = () => !!run.cmdAt && performance.now() - run.cmdAt < (tm.speed > run.cmd ? 20000 : 6000) && run.cmd - tm.speed < 1;
+const baseSpeed = () => run.goal ?? (lagging() ? run.cmd : tm.speed);
 function changeSpeed(d) {
   if (!canNow()) return;
-  const v = fitSpeed((run.goal ?? tm.speed) + d), hi = fitSpeed(99);
-  setGoal(v, d < 0); say(d > 0 && v >= hi - .001 ? `Limit ${nf(v)}` : `Rýchlosť ${nf(v)}`);
+  const v = fitSpeed(baseSpeed() + d), hi = fitSpeed(99);
+  setGoal(v, d < 0); userChange({ speed: r1(v) }); say(d > 0 && v >= hi - .001 ? `Limit ${nf(v)}` : `Rýchlosť ${nf(v)}`);
 }
 function changeIncl(d) {
   if (!canNow()) return;
   if (!tm.iRange) return msg('Pás neoznámil, že má nastaviteľný sklon.');
-  setIncl((run.inclGoal ?? run.incl ?? tm.incl) + d); say(`Sklon ${nf(run.inclGoal ?? run.incl ?? 0, 0)}`);
+  const q = tm.iRange, v = clamp(Math.round(((run.inclGoal ?? run.incl ?? tm.incl) + d) / q.inc) * q.inc, q.min, q.max);
+  setIncl(v); userChange({ incl: v }); say(`Sklon ${nf(v, 0)}`);
 }
-function skip() { if (run.state === 'running' && run.plan) nextStep(); }
+function skip() { if (run.state === 'running' && run.plan) nextStep(true); }
 $('bMinus').onclick = () => changeSpeed(-1); $('bPlus').onclick = () => changeSpeed(1);
 $('bDown').onclick = () => changeIncl(-1); $('bUp').onclick = () => changeIncl(1);
 $('bSkip').onclick = skip;
@@ -490,8 +572,8 @@ $('bClear').onclick = () => { plan = null; draw(); };
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const CMDS = { // stop je prvý: má prednosť
   stop: ['Zastaviť pás (pauza)', 'stop, zastav', pause],
-  faster: ['Rýchlosť o 1 km/h vyššie', 'pridaj, rýchlejšie', () => changeSpeed(1)],
-  slower: ['Rýchlosť o 1 km/h nižšie', 'uber, pomalšie', () => changeSpeed(-1)],
+  faster: ['Rýchlosť o 1 km/h vyššie', 'pridaj, zrýchli, rýchlejšie', () => changeSpeed(1)],
+  slower: ['Rýchlosť o 1 km/h nižšie', 'uber, ber, uberaj, spomaľ, pomalšie', () => changeSpeed(-1)],
   up: ['Sklon o 1 vyššie', 'hore', () => changeIncl(1)],
   down: ['Sklon o 1 nižšie', 'dole', () => changeIncl(-1)],
   skip: ['Preskočiť časť tréningu', 'preskoč, preskočiť, ďalej', skip],
@@ -596,6 +678,12 @@ const ZONES = [[0, 'pokoj', '#9dabb8'], [.5, 'zóna 1', '#7cc4ff'], [.6, 'zóna 
 const zoneOf = hr => maxHr() && hr ? ZONES.filter(z => hr / maxHr() >= z[0]).pop() : null;
 
 /* ---------- vykreslenie ---------- */
+/* Ak telefón obrazovku neotočí, panel sa otočí sám (trieda rot). */
+function layout() {
+  const land = innerWidth > innerHeight, rot = !land && set.wide;
+  $('panel').classList.toggle('wide', land || rot);
+  for (const i of ['panel', 'count']) $(i).classList.toggle('rot', rot);
+}
 let pickKey = '';
 $('pMsg').onclick = () => { $('pMsg').hidden = true; };
 function draw() {
@@ -608,12 +696,13 @@ function draw() {
     $('bClear').hidden = !plan; $('bDemo').hidden = !!tm;
     return;
   }
+  layout();
   const v = tm?.speed || 0, z = zoneOf(hr), p = run.plan, running = run.state === 'running', c = running && ctl();
   $('vSpeed').textContent = nf(v); $('vTime').textContent = hms(Math.floor(run.t)); $('vDist').textContent = nf(run.dist / 1000, 2);
   $('vKcal').textContent = kcal() || '–'; $('vIncl').textContent = nf(tm?.incl || run.incl || 0, 0); $('vPace').textContent = v >= 1 ? hms(3600 / v) : '–';
   $('vHr').textContent = hr || '–'; $('zone').textContent = z ? z[1] : ''; $('hrBox').style.setProperty('--z', z ? z[2] : 'var(--tx)');
   const s = p?.steps[run.step], n = p?.steps[run.step + 1];
-  const aim = run.goal ?? (s && !ctl() ? s.speed : null);
+  const aim = run.goal ?? (s && !ctl() ? run.seg.speed : null);
   $('sTarget').textContent = aim !== null && Math.abs(aim - v) >= .1 ? `cieľ ${nf(aim)}` : '';
   $('sName').textContent = !running ? (run.state === 'paused' ? 'Pauza' : 'Čakám na pás') : s ? s.name : 'Voľný tréning';
   $('sLeft').textContent = s ? hms(Math.ceil(s.dur - run.st)) : hms(Math.floor(run.t));
@@ -703,9 +792,10 @@ $('editor').onclick = e => {
   if (a === 'save') {
     const k = st.findIndex(badStep);
     if (!st.length || k >= 0) { $('eErr').textContent = st.length ? `Krok ${k + 1}: ${badStep(st[k])}.` : 'Pridajte aspoň jeden krok.'; return; }
+    const fromDraft = ed.draft; delete ed.draft;
     const j = mine.findIndex(p => p.id === ed.id); if (j < 0) mine.unshift(ed); else mine[j] = ed;
     if (plan?.id === ed.id) plan = ed; planKind = ed.kind;
-    if (!save('plans', mine)) alert('Tréning sa nepodarilo uložiť.');
+    if (!save('plans', mine)) alert('Tréning sa nepodarilo uložiť.'); else if (fromDraft) endDraft();
     return drawPlans();
   }
   if (a === 'add') st.push({ ...(st.at(-1) || S('Krok', 2, 5)) });
@@ -732,7 +822,7 @@ $('hist').onclick = e => { const i = e.target.dataset.i; if (i !== undefined && 
 /* ---------- nastavenia ---------- */
 function drawSet() {
   $('iAge').value = set.age ?? ''; $('iMax').value = set.max ?? ''; $('iLim').value = nf(set.limit); $('iVoice').checked = set.voice;
-  $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
+  $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iWide').checked = set.wide; $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
   $('words').innerHTML = Object.entries(CMDS).map(([k, c]) => `<label>${c[0]}<input data-k="${k}" maxlength="80" value="${esc(set.words[k] || c[1])}"></label>`).join('');
   $('ctlState').textContent = set.control ? 'Zapnuté. Aplikácia môže pás spustiť, zastaviť a meniť rýchlosť.' : 'Vypnuté. Aplikácia iba číta údaje a hovorí, akú rýchlosť si máte nastaviť.';
   $('bCtl').textContent = set.control ? 'Vypnúť ovládanie' : 'Zapnúť ovládanie';
@@ -746,6 +836,7 @@ $('iKg').onchange = e => { set.kg = num(e.target, 30, 250); save('set', set); dr
 $('iAlert').onchange = e => { set.alert = num(e.target, 80, 230); save('set', set); drawSet(); };
 $('iRamp').onchange = e => { set.ramp = e.target.value; save('set', set); };
 $('iCount').onchange = e => { set.count = e.target.checked; save('set', set); };
+$('iWide').onchange = e => { set.wide = e.target.checked; save('set', set); };
 $('iMic').onchange = e => { set.mic = e.target.value; save('set', set); };
 $('words').onchange = e => { const k = e.target.dataset.k; if (k) { set.words[k] = e.target.value.split(',').some(norm) ? e.target.value : ''; save('set', set); if (!set.words[k]) e.target.value = CMDS[k][1]; } };
 $('bWords').onclick = () => { set.words = {}; save('set', set); drawSet(); };
@@ -789,4 +880,4 @@ document.querySelector('nav').onclick = e => { const t = e.target.dataset.t; if 
 const unsaved = load('rec', null); // tréning, ktorý prerušilo zatvorenie aplikácie
 if (unsaved) { hist.unshift(unsaved); if (save('hist', hist)) localStorage.removeItem('rec'); msg('Prerušený tréning som uložil do histórie.'); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
-micButton(); draw(); autoConnect();
+micButton(); drawOffer(); draw(); autoConnect();

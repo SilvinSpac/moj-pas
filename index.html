@@ -31,6 +31,8 @@ label.chk{display:flex;gap:12px;align-items:center;color:var(--tx);font-size:16p
 .conn b{display:block;font-size:15px}.conn .on b{color:var(--acc)}
 #msg,#pMsg{padding:12px;border-radius:10px;background:#3a2d10;color:#ffdf9e}
 #msg{margin:12px 0}
+#offer{margin:14px 0;padding:14px;border:1px solid var(--acc);border-radius:12px}
+#offer button{display:block;width:100%;margin-top:8px}
 #msg.bad,#pMsg.bad{background:#5a1a1d;color:#fff}
 .num{font-variant-numeric:tabular-nums;font-weight:700;line-height:1}
 .pick{margin:28px 0 16px}.pick h1{font-size:30px;line-height:1.15;margin:0 0 6px}
@@ -73,16 +75,17 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
 .pbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pbtn button{min-height:58px;font-size:17px;font-weight:700;padding:4px;line-height:1.15}
 #bStop{grid-column:1/-1}
-@media (orientation:landscape){
- #panel{gap:6px}
- .pmain{grid-template-columns:1fr 1.25fr 1fr;gap:12px}
- .pmain .mid{grid-column:auto;order:0}
- .pmain .num{font-size:min(23vh,13vw,170px)}.pmain .mid .num{font-size:min(29vh,15vw,210px)}
- .pstat{justify-content:space-around;padding-top:6px}
- .pstat>div{display:flex;align-items:baseline;gap:6px}
- .pbtn{display:flex}.pbtn button{flex:1}#bStop{flex:1.5}
-}
-</style>
+#panel.wide{gap:6px}
+.wide .pmain{grid-template-columns:1fr 1.25fr 1fr;gap:12px}
+.wide .pmain .mid{grid-column:auto;order:0}
+.wide .pmain .num{font-size:min(20vmin,12vmax,170px)}.wide .pmain .mid .num{font-size:min(25vmin,14vmax,210px)}
+.wide #sTarget,.wide #zone,.wide #sIdx{margin-top:6px}.wide #sName{font-size:18px}
+.wide .ptop{min-height:38px}.wide .ptop button{min-height:38px;padding:4px 14px}.wide .pgraph{min-height:40px}.wide .pgraph .prof{height:40px}
+.wide .pstat{justify-content:space-around;padding-top:6px}
+.wide .pstat>div{display:flex;align-items:baseline;gap:6px}
+.wide .pbtn{display:flex}.wide .pbtn button{flex:1;min-height:54px;font-size:16px}.wide #bStop{flex:1.5}
+.rot{inset:auto!important;top:0!important;left:100vw!important;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
+#panel.rot{padding:10px max(14px,env(safe-area-inset-bottom)) 10px max(14px,env(safe-area-inset-top))}</style>
 </head>
 <body>
 <main>
@@ -92,10 +95,11 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
     <button id="cHr"><b>Hodinky</b><span>Pripojiť</span></button>
   </div>
   <div id="msg" role="status" hidden></div>
+  <div id="offer" hidden></div>
   <div class="pick" id="pick"></div>
   <button id="bStart" class="pri big">Začať</button>
   <div class="row"><button id="bChoose">Vybrať tréning</button><button id="bClear">Bez tréningu</button></div>
-  <p><button id="bDemo">Vyskúšať bez pásu (ukážka)</button></p>
+  <p><button id="bDemo">Vyskúšať bez pásu (virtuálny pás)</button></p>
 </section>
 
 <section id="t-plan" hidden><div id="planList"></div><div id="editor" hidden></div></section>
@@ -120,6 +124,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
   <h2>Zvuk</h2>
   <label class="chk"><input id="iVoice" type="checkbox">Hlasové pokyny (aplikácia hovorí vám)</label>
   <label class="chk"><input id="iCount" type="checkbox">Odpípať 3, 2, 1 pred zmenou kroku</label>
+  <h2>Obrazovka</h2>
+  <label class="chk"><input id="iWide" type="checkbox">Panel počas tréningu vždy na šírku</label>
   <h2>Hlasové povely (vy hovoríte aplikácii)</h2>
   <label>Mikrofón<select id="iMic"><option value="off">Vypnutý</option><option value="tap">Počúva po ťuknutí na Mikrofón</option><option value="on">Počúva počas celého tréningu</option></select></label>
   <p class="mut">Povel povedzte samostatne, jedným slovom. Zvuk na rozpoznanie spracúva Google cez internet. Na zastavenie sa nespoliehajte len na hlas.</p>
@@ -134,7 +140,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
   <div class="row"><button id="bExp">Uložiť zálohu</button><button id="bImp">Načítať zálohu</button></div>
   <input id="fImp" type="file" accept=".json,application/json" hidden>
   <h2>Diagnostika</h2>
-  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.1</p>
+  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.2</p>
   <div class="row"><button id="bCopy">Kopírovať záznam</button><button id="bShare">Zdieľať záznam</button></div><pre id="log"></pre>
 </section>
 </main>

@@ -1,5 +1,5 @@
 // Najprv sieť (vždy čerstvá verzia), bez internetu uložená kópia.
-const C = 'moj-pas-2', F = ['./index.html', './app.js', './manifest.webmanifest', './icon.svg'];
+const C = 'moj-pas-3', F = ['./index.html', './app.js', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('moj-pas-') && n !== C).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
