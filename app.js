@@ -293,6 +293,7 @@ async function wake() { try { lock = await navigator.wakeLock?.request('screen')
 document.addEventListener('visibilitychange', () => { if (!document.hidden && run.state !== 'idle') wake(); });
 const limit = () => run.limit || set.limit;
 const topSpeed = p => Math.max(...p.steps.map(s => s.speed));
+const inclText = p => { const m = Math.max(0, ...p.steps.map(s => s.incl || 0)); return m ? `max. sklon ${nf(m, m % 1 ? 1 : 0)} %` : 'bez sklonu'; };
 
 function fitSpeed(v) {
   const r = tm.range, hi = Math.min(r.max, limit());
@@ -698,7 +699,7 @@ function draw() {
   if (!act) {
     if (hrDev) chip('cHr', 'Hodinky', hr ? `Tep ${hr}` : 'Pripojené, čakám na tep', true);
     const key = plan ? JSON.stringify(plan) : '-';
-    if (key !== pickKey) { pickKey = key; $('pick').innerHTML = plan ? `<h1>${esc(plan.name)}</h1><div class="mut">${hms(total(plan))}, ${plan.steps.length} krokov, najviac ${nf(topSpeed(plan))} km/h</div>${profile(plan)}` : '<h1>Voľný tréning</h1><div class="mut">Bez krokov, rýchlosť si meníte sami.</div>'; }
+    if (key !== pickKey) { pickKey = key; $('pick').innerHTML = plan ? `<h1>${esc(plan.name)}</h1><div class="mut">${hms(total(plan))}, najviac ${nf(topSpeed(plan))} km/h, ${inclText(plan)}</div>${profile(plan)}` : '<h1>Voľný tréning</h1><div class="mut">Bez krokov, rýchlosť si meníte sami.</div>'; }
     $('bClear').hidden = !plan; $('bDemo').hidden = !!tm;
     return;
   }
@@ -755,6 +756,37 @@ function planOk({ p, t, v }) {
   const inc = p.steps.some(s => s.incl > 0);
   return (!flt.len || flt.len === (t <= 1200 ? 'a' : t <= 1800 ? 'b' : 'c')) && (!flt.inc || (flt.inc === 'y') === inc) && (!flt.lim || v <= set.limit);
 }
+/* Krátky opis priebehu. Zahriatie a ochladenie sa poznajú podľa názvu krokov, stred podľa rýchlostí a sklonu. */
+function describe(p) {
+  const st = p.steps, sp = v => nf(v, v % 1 ? 1 : 0), inc = s => s.incl || 0, sum = a => a.reduce((n, s) => n + s.dur, 0);
+  const tm = s => s < 60 ? `${s} s` : s % 60 ? `${hms(s)} min` : `${s / 60} min`, same = (a, f) => a.every(s => f(s) === f(a[0]));
+  let i = 0, j = st.length;
+  while (i < j && /^(rozohr|zohr|zahr)/i.test(st[i].name)) i++;
+  while (j > i && /^(vychlad|ochlad)/i.test(st[j - 1].name)) j--;
+  const w = st.slice(0, i), m = st.slice(i, j), c = st.slice(j), out = [];
+  if (w.length) out.push(`${w[0].name} ${tm(sum(w))}`);
+  if (m.length) {
+    const V = m.map(s => s.speed), a = m.filter((_, k) => k % 2 === 0), b = m.filter((_, k) => k % 2), top = Math.max(...m.map(inc));
+    let grade = top ? (same(m, inc) ? `sklon ${sp(top)} %` : `sklon do ${sp(top)} %`) : '';
+    const from = m.findIndex(s => inc(s) > 0);
+    if (from > 0 && same(m.slice(from), inc)) grade = `od ${Math.round((sum(w) + sum(m.slice(0, from))) / 60)}. min sklon ${sp(top)} %`;
+    const pk = V.indexOf(Math.max(...V)), mono = V.every((v, k) => !k || (k <= pk ? v > V[k - 1] : v < V[k - 1]));
+    const even = same(a, s => s.dur) && same(b, s => s.dur);
+    if (m.length === 1) out.push(`${m[0].name.toLowerCase()} ${tm(m[0].dur)} ${sp(V[0])} km/h`);
+    else if (m.length > 3 && same(a, s => s.speed) && same(b, s => s.speed) && V[0] !== V[1]) {
+      const [x, y] = V[0] > V[1] ? ['rýchlo', 'voľne'] : ['voľne', 'rýchlo'], t = s => even ? `${tm(s.dur)} ` : '';
+      out.push(`${a.length}× ${x} ${t(a[0])}${sp(V[0])} a ${y} ${t(b[0])}${sp(V[1])} km/h`);
+    } else if (m.length > 3 && even && same(m, s => s.speed) && same(a, inc) && same(b, inc) && inc(a[0]) !== inc(b[0])) {
+      const t = s => `${tm(s.dur)} ${inc(s) ? `do kopca ${sp(inc(s))} %` : 'rovina'}`;
+      out.push(`${a.length}× ${t(a[0])} a ${t(b[0])}`); grade = '';
+    } else if (mono) out.push(`postupne ${[...new Set([0, pk, V.length - 1])].map(k => sp(V[k])).join(' → ')} km/h${same(m, s => s.dur) ? ` po ${tm(m[0].dur)}` : ''}`);
+    else out.push(`${m.length} ${words(m.length, 'časť', 'časti', 'častí')}, ${same(m, s => s.speed) ? '' : `${sp(Math.min(...V))} až `}${sp(Math.max(...V))} km/h`);
+    if (grade) out.push(grade);
+  }
+  if (c.length) out.push(`${c.at(-1).name.toLowerCase()} ${tm(sum(c))}`);
+  const r = out.join(', ');
+  return r.charAt(0).toUpperCase() + r.slice(1);
+}
 function drawPlans() {
   $('editor').hidden = true; $('planList').hidden = false;
   const sort = SORTS[set.sort] ? set.sort : 'used', opts = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${Array.isArray(l) ? l[0] : l}</option>`).join('');
@@ -763,7 +795,7 @@ function drawPlans() {
   const part = (title, a, none = '') => a.length ? `<h2>${title}</h2>${a.map(x => it(x.p, x.own, x)).join('')}` : none && `<h2>${title}</h2>${none}`;
   const it = (p, own, u) => {
     const mx = Math.max(...p.steps.map(s => s.speed)), fav = isFav(p.id);
-    return `<div class="item"><div class="ihead"><h3>${esc(p.name)}</h3><button data-a="fav" data-id="${p.id}" class="star${fav ? ' on' : ''}" aria-pressed="${fav}" aria-label="Obľúbený tréning">${fav ? '★' : '☆'}</button></div>${u.n ? `<div class="mut">Cvičené ${u.n}×, naposledy ${new Date(u.last).toLocaleDateString('sk')}</div>` : ''}<div class="mut">${hms(total(p))}, ${p.steps.length} krokov, najviac ${nf(mx)} km/h${mx > set.limit ? `. Je to nad váš limit ${nf(set.limit)} km/h, pred štartom si vyberiete úpravu` : ''}</div>${profile(p)}
+    return `<div class="item"><div class="ihead"><h3>${esc(p.name)}</h3>${u.n ? `<span class="mut cnt">Cvičené ${u.n}×</span>` : ''}<button data-a="fav" data-id="${p.id}" class="star${fav ? ' on' : ''}" aria-pressed="${fav}" aria-label="Obľúbený tréning">${fav ? '★' : '☆'}</button></div><div class="mut">${hms(total(p))}, najviac ${nf(mx)} km/h, ${inclText(p)}${mx > set.limit ? `. Je to nad váš limit ${nf(set.limit)} km/h, pred štartom si vyberiete úpravu` : ''}</div><div class="desc">${esc(describe(p))}</div>${profile(p)}
     <div class="row"><button class="pri" data-a="use" data-id="${p.id}">Vybrať</button><button data-a="edit" data-id="${p.id}">${own ? 'Upraviť' : 'Kopírovať a upraviť'}</button>${own ? `<button data-a="del" data-id="${p.id}">Zmazať</button>` : ''}</div></div>`;
   };
   $('planList').innerHTML = `<h1>Tréningy</h1><div class="row"><button class="pri" data-a="new">Nový tréning</button><button data-a="gen">Nové intervaly</button></div>
