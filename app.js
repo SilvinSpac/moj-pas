@@ -996,9 +996,131 @@ function drawHist() {
 }
 $('hist').onclick = e => { const i = e.target.dataset.i; if (i !== undefined && confirm('Zmazať tento záznam?')) { hist.splice(i, 1); save('hist', hist); drawHist(); } };
 
+/* ---------- váha ----------
+   ETA VITAL (služba 0xFFB0) posiela cez FFB2 správy AC 02 a b c d typ súčet. Aplikácia iba počúva, do váhy nič nezapisuje.
+   typ CE = hmotnosť sa ešte mení, CA = ustálená (a, b = stotiny kg), CB = odpor tela (FD 01 c d) */
+let wts = load('wts', []), wSel = 0, wMet = 'w', wOpen = false, weigh = null, wOld = null;
+const ETA = { kg: ['Hmotnosť (kg)', 30, 250], fat: ['Tuk, BFR (%)', 3, 70], musc: ['Svalová hmota (kg)', 5, 120], bone: ['Hmotnosť kostí (kg)', 1, 8], bmr: ['BMR (kcal)', 500, 5000], visc: ['Viscerálny tuk', 1, 60], met: ['Metabolický vek', 10, 99] };
+/* Tuk, vodu a ostatné váha nemeria. Odhad vychádza z jedného merania opísaného z aplikácie ETA a zo zmeny hmotnosti;
+   koeficienty sedia so štyrmi meraniami z ETA. Ďaleko od vzoru sa radšej nič neukáže. */
+function bodyOf(kg) {
+  const r = { w: kg }, e = set.eta;
+  if (set.h) r.b = kg / (set.h / 100) ** 2;
+  if (!e?.kg || !e.fat || Math.abs(kg - e.kg) > 15) return r;
+  const x = kg - e.kg, lean = e.kg * (1 - e.fat / 100) + .21 * x;
+  r.f = (1 - lean / kg) * 100; r.v = 73 * lean / kg; r.fk = kg - lean; r.l = lean; r.s = r.f * .866;
+  if (e.musc) r.m = e.musc;
+  if (e.bmr) r.k = e.bmr + 13 * x;
+  if (e.bone) { r.o = e.bone; r.p = lean * .27 - e.bone; }
+  if (e.visc) r.i = Math.max(1, Math.round(e.visc + .5 * x));
+  if (e.met) r.a = e.met;
+  return r;
+}
+const WM = { w: ['Hmotnosť', 'kg', 1], f: ['Tuk', '%', 1], v: ['Voda', '%', 1], m: ['Svaly', 'kg', 1], b: ['BMI', '', 1], k: ['Pokojový výdaj', 'kcal', 0] };
+const WX = { fk: ['Hmotnosť tuku', ' kg', 1], l: ['Hmotnosť bez tuku', ' kg', 1], s: ['Podkožný tuk', ' %', 1], i: ['Viscerálny tuk', '', 0], o: ['Kosti', ' kg', 1], p: ['Bielkoviny', ' kg', 1], a: ['Metabolický vek', '', 0] };
+const wDay = at => new Date(at).toLocaleDateString('sk', { day: 'numeric', month: 'numeric' });
+const wList = () => wts.slice(0, 30).reverse(); // graf: najviac 30 posledných meraní, od najstaršieho
+function wPoints() {
+  const l = wList(), v = l.map(q => bodyOf(q.kg)[wMet] ?? null), ok = v.filter(x => x !== null), lo = Math.min(...ok), hi = Math.max(...ok), a = l[0].at, T = l.at(-1).at - a || 1;
+  return { lo, hi, pts: l.map((q, i) => ({ x: 14 + (q.at - a) / T * 240, y: v[i] === null ? null : hi === lo ? 50 : 16 + (hi - v[i]) / (hi - lo) * 68, i: l.length - 1 - i })) };
+}
+function wChart() {
+  if (wts.length < 2) return '';
+  const { lo, hi, pts } = wPoints(), dc = WM[wMet][2], p = pts.filter(q => q.y !== null), s = p.find(q => q.i === wSel);
+  const lab = (y, v) => `<text x="298" y="${y + 4}" text-anchor="end">${nf(v, dc)}</text>`;
+  return `<div class="mut">Graf: ${WM[wMet][0].toLowerCase()}${WM[wMet][1] ? ` (${WM[wMet][1]})` : ''}${wts.length > 30 ? ', posledných 30 meraní' : ''}</div>
+   <svg id="wGraf" viewBox="0 0 300 110" tabindex="0" role="group" aria-label="Graf meraní, šípkami prejdete jednotlivé dni"><polyline points="${p.map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')}"/>${p.map(q => `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${q.i === wSel ? 6 : p.length > 15 ? 2 : 4}" class="${q.i === wSel ? 'on' : ''}"/>`).join('')}${lab(hi === lo ? 50 : 16, hi)}${hi === lo ? '' : lab(84, lo)}${s ? `<text x="${clamp(s.x, 20, 260)}" y="107" text-anchor="middle">${wDay(wts[wSel].at)}</text>` : ''}</svg>`;
+}
+function drawW() {
+  if (weigh) {
+    $('wView').innerHTML = `<div class="mut" id="wHint" role="status">${esc(weigh.hint)}</div><div><span class="num wkg" id="wKg">${weigh.kg ? nf(weigh.kg) : '–'}</span> kg</div><button data-w="stop" class="big">Zrušiť váženie</button>`;
+    return;
+  }
+  wSel = clamp(wSel, 0, Math.max(0, wts.length - 1));
+  const q = wts[wSel], go = '<button data-w="go" class="pri big">Odvážiť sa</button>';
+  if (!q) { $('wView').innerHTML = `<p>Zatiaľ tu nie je žiadne meranie.</p>${go}`; return; }
+  const b = bodyOf(q.kg), p = wts[wSel + 1], df = p ? Math.round((r1(q.kg) - r1(p.kg)) * 10) / 10 : 0;
+  if (b[wMet] === undefined) wMet = 'w';
+  const more = Object.entries(WX).filter(([k]) => b[k] !== undefined).map(([k, [l, u, dc]]) => `<div class="wrow"><span>${l}</span><span>${nf(b[k], dc)}${u}</span></div>`).join('');
+  const hint = !set.h ? 'BMI sa ukáže po vyplnení výšky v Nastaveniach.' : !set.eta?.kg || !set.eta.fat ? 'Tuk, voda a ďalšie hodnoty sa ukážu po opísaní jedného merania z aplikácie ETA v Nastaveniach.' : b.f === undefined ? 'Hmotnosť je príliš ďaleko od merania z aplikácie ETA, preto sa ostatné hodnoty neodhadujú.' : 'Váha posiela len hmotnosť. Ostatné hodnoty sú odhad podľa merania z aplikácie ETA.';
+  $('wView').innerHTML = `<div class="mut">${new Date(q.at).toLocaleString('sk', { dateStyle: 'medium', timeStyle: 'short' })}</div><div><span class="num wkg">${nf(q.kg)}</span> kg</div>
+   <div class="mut">${p ? df ? `${df > 0 ? '+' : '−'}${nf(Math.abs(df))} kg od ${wDay(p.at)}` : `rovnako ako ${wDay(p.at)}` : 'prvé meranie'}</div>${go}${wChart()}
+   <div class="wtiles">${Object.entries(WM).filter(([k]) => b[k] !== undefined).map(([k, [l, u, dc]]) => `<button data-wm="${k}" class="${k === wMet ? 'on' : ''}" aria-pressed="${k === wMet}"><span class="num">${nf(b[k], dc)}${u === '%' ? ' %' : ''}</span>${l}</button>`).join('')}</div>
+   <p class="mut">${hint}</p><details${wOpen ? ' open' : ''}><summary class="mut" style="padding:10px 0">Ďalšie hodnoty</summary>${more}<button data-w="del" style="margin-top:12px">Zmazať toto meranie</button></details>`;
+}
+function weighOff(s) { if (!s?.live) return; s.live = false; clearTimeout(s.timer); try { s.dev.gatt.disconnect(); } catch {} }
+function weighEnd(hint) { const s = weigh; weigh = null; weighOff(s); $('wMsg').hidden = !hint; $('wMsg').textContent = hint || ''; if (!$('t-w').hidden) drawW(); }
+function weighHint(s, t) { s.hint = t; if (weigh === s && $('wHint')) $('wHint').textContent = t; }
+async function weighData(s, dv) {
+  if (!s.live || dv.byteLength !== 8 || dv.getUint8(0) !== 0xac || dv.getUint8(1) !== 2) return;
+  let sum = 0; for (let i = 2; i < 7; i++) sum += dv.getUint8(i);
+  if ((sum & 255) !== dv.getUint8(7)) return;
+  const type = dv.getUint8(6), kg = dv.getUint16(2) / 100;
+  if (type === 0xcb && dv.getUint16(2) === 0xfd01 && s.rec) { s.rec.z = dv.getUint16(4); save('wts', wts); return weighOff(s); }
+  if (s.done || (type !== 0xce && type !== 0xca)) return;
+  s.kg = kg; if (weigh === s && $('wKg')) $('wKg').textContent = kg ? nf(kg) : '–';
+  if (type !== 0xca || kg < 10) return;
+  s.done = true; log(`Váha: ${nf(kg, 2)} kg`); beep();
+  const last = wts[0];
+  if (last && Math.abs(kg - last.kg) > 10 && await ask('Je to vaše meranie?', `Váha ukázala ${nf(kg)} kg, naposledy to bolo ${nf(last.kg)} kg.`, [['yes', 'Áno, uložiť'], ['x', 'Neukladať']]) !== 'yes') return weighEnd('Meranie sa neuložilo.');
+  s.rec = { at: Date.now(), kg }; wts.unshift(s.rec); wSel = 0;
+  const ok = save('wts', wts); if (ok) { set.kg = Math.round(kg * 10) / 10; save('set', set); }
+  $('wMsg').hidden = false; $('wMsg').textContent = ok ? `Uložené: ${nf(kg)} kg.` : 'Meranie sa nedá uložiť, pamäť je plná.';
+  if (weigh === s) weigh = null;
+  if (!$('t-w').hidden) drawW();
+  wOld = s; if (s.live) s.timer = setTimeout(weighOff, 8000, s); // ešte dobehne správa o odpore
+}
+async function weighGo() {
+  if (weigh) return;
+  weighOff(wOld); wOld = null;
+  $('wMsg').hidden = true;
+  if (!navigator.bluetooth) return weighEnd('Tento prehliadač nevie Bluetooth. Otvorte aplikáciu v Chrome na Androide.');
+  let dev;
+  try { dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'ETA' }, { services: [0xffb0] }], optionalServices: [0xffb0] }); }
+  catch (e) { log('Váha: ' + e.message); return weighEnd('Váha nebola vybraná. Krátko na ňu stúpte, aby sa zobudila, a skúste to znova.'); }
+  const s = weigh = { live: true, dev, kg: 0, hint: 'Pripájam váhu…' }; drawW();
+  dev.addEventListener('gattserverdisconnected', () => { if (weigh === s && !s.done) weighEnd('Váha sa odpojila skôr, než zmerala hmotnosť. Skúste to znova.'); }, { once: true });
+  try {
+    const c = await (await (await dev.gatt.connect()).getPrimaryService(0xffb0)).getCharacteristic(0xffb2);
+    c.addEventListener('characteristicvaluechanged', e => weighData(s, e.target.value));
+    await c.startNotifications(); weighHint(s, 'Postavte sa naboso na váhu a stojte, kým sa číslo neustáli.');
+    if (!s.live) dev.gatt.disconnect();
+  } catch (e) { log('Váha: ' + e.message); if (weigh === s) weighEnd('Váhu sa nepodarilo pripojiť. Zatvorte aplikáciu ETA, krátko na váhu stúpte a skúste to znova.'); }
+}
+$('wView').onclick = e => {
+  const b = e.target.closest('button')?.dataset, g = e.target.closest('#wGraf');
+  if (g) {
+    const r = g.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 300;
+    wSel = wPoints().pts.reduce((a, q) => Math.abs(q.x - x) < Math.abs(a.x - x) ? q : a).i; return drawW();
+  }
+  if (!b) return;
+  if (b.wm) { wMet = b.wm; drawW(); }
+  if (b.w === 'go') weighGo();
+  if (b.w === 'stop') weighEnd();
+  if (b.w === 'del' && confirm(`Zmazať meranie ${nf(wts[wSel].kg)} kg?`)) { wts.splice(wSel, 1); save('wts', wts); $('wMsg').hidden = true; drawW(); }
+};
+$('wView').onkeydown = e => {
+  const k = { ArrowRight: -1, ArrowLeft: 1 }[e.key]; if (!k || !e.target.closest('#wGraf')) return;
+  e.preventDefault(); wSel = clamp(wSel + k, 0, Math.min(30, wts.length) - 1); drawW(); $('wGraf').focus();
+};
+$('wView').addEventListener('toggle', e => { if (e.target.isConnected && e.target.matches('details')) wOpen = e.target.open; }, true);
+
+/* ---------- vek z dátumu narodenia ---------- */
+function ageOf(born) {
+  const [y, m, d] = String(born || '').split('-').map(Number), n = new Date(); if (!y || !m || !d) return null;
+  const a = n.getFullYear() - y - (n.getMonth() + 1 < m || (n.getMonth() + 1 === m && n.getDate() < d) ? 1 : 0);
+  return a >= 10 && a <= 99 ? a : null;
+}
+/* Po narodeninách sa posunie vek a s ním aj tep, ale len ten, ktorý si človek sám neprepísal. */
+function syncAge() {
+  const a = ageOf(set.born); if (!a || a === set.age) return;
+  for (const k of ['max', 'alert']) if (set[k] === 220 - set.age) set[k] = 220 - a;
+  set.age = a; save('set', set);
+}
+
 /* ---------- nastavenia ---------- */
 function drawSet() {
-  $('iAge').value = set.age ?? ''; $('iMax').value = set.max ?? ''; $('iLim').value = nf(set.limit); $('iVoice').checked = set.voice;
+  syncAge(); $('iBorn').value = set.born ?? ''; $('ageNow').textContent = set.age ? `Vek: ${set.age}${set.born ? '' : ' (zadaný ručne, po doplnení dátumu sa bude meniť sám)'}` : ''; $('iH').value = set.h ?? ''; $('etaF').innerHTML = Object.entries(ETA).map(([k, [l]]) => `<label>${l}<input data-e="${k}" inputmode="decimal" value="${set.eta?.[k] === undefined ? '' : String(set.eta[k]).replace('.', ',')}"></label>`).join(''); $('iMax').value = set.max ?? ''; $('iLim').value = nf(set.limit); $('iVoice').checked = set.voice;
   $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iWide').checked = set.wide; $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
   $('words').innerHTML = Object.entries(CMDS).map(([k, c]) => `<label>${c[0]}<input data-k="${k}" maxlength="80" value="${esc(set.words[k] || c[1])}"></label>`).join('');
   $('ctlState').textContent = set.control ? 'Zapnuté. Aplikácia môže pás spustiť, zastaviť a meniť rýchlosť.' : 'Vypnuté. Aplikácia iba číta údaje a hovorí, akú rýchlosť si máte nastaviť.';
@@ -1006,7 +1128,9 @@ function drawSet() {
   $('log').textContent = logs.slice().reverse().join('\n');
 }
 const num = (el, a, b) => { const v = toNum(el.value); return v >= a && v <= b ? v : null; };
-$('iAge').onchange = e => { set.age = num(e.target, 10, 99); if (set.age) set.max = set.alert = 220 - set.age; save('set', set); drawSet(); };
+$('iBorn').onchange = e => { const a = ageOf(e.target.value); if (a) { set.born = e.target.value; set.age = a; set.max = set.alert = 220 - a; save('set', set); } drawSet(); };
+$('iH').onchange = e => { set.h = num(e.target, 100, 230); save('set', set); drawSet(); };
+$('etaF').onchange = e => { const k = e.target.dataset.e, v = num(e.target, ETA[k][1], ETA[k][2]); set.eta = { ...set.eta, [k]: v ?? undefined }; save('set', set); e.target.value = v === null ? '' : String(v).replace('.', ','); };
 $('iMax').onchange = e => { set.max = num(e.target, 100, 230); save('set', set); drawSet(); };
 $('iLim').onchange = e => { set.limit = num(e.target, 1, 20) ?? set.limit; save('set', set); drawSet(); };
 $('iKg').onchange = e => { set.kg = num(e.target, 30, 250); save('set', set); drawSet(); };
@@ -1028,7 +1152,7 @@ $('bCtl').onclick = () => {
   boxes.forEach(b => { b.checked = false; }); yes.disabled = true; dlg.returnValue = ''; dlg.showModal();
 };
 $('bExp').onclick = () => {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ plans: mine, hist, fav: set.fav || [] })], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ plans: mine, hist, fav: set.fav || [], weights: wts, body: { h: set.h || undefined, born: set.born || undefined, eta: set.eta } })], { type: 'application/json' }));
   a.download = 'moj-pas-zaloha.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 $('bImp').onclick = () => $('fImp').click();
@@ -1041,21 +1165,30 @@ $('fImp').onchange = async e => {
     mine = [...ps, ...mine.filter(m => !ps.some(p => p.id === m.id))];
     hist = [...hs, ...hist.filter(h => !hs.some(x => x.at === h.at))].sort((a, b) => b.at - a.at);
     if (Array.isArray(d.fav)) { set.fav = [...new Set([...(set.fav || []), ...d.fav.filter(x => /^\w+$/.test(x))])]; save('set', set); }
-    alert(save('plans', mine) && save('hist', hist) ? 'Záloha je načítaná.' : 'Zálohu sa nepodarilo uložiť.');
+    const ws = (d.weights || []).map(w => ({ at: +w.at, kg: +w.kg, z: +w.z || undefined })).filter(w => w.at > 0 && w.kg >= 10 && w.kg <= 250);
+    wts = [...ws, ...wts.filter(w => !ws.some(x => x.at === w.at))].sort((a, b) => b.at - a.at); wSel = 0;
+    if (d.body) {
+      const b = d.body, eta = Object.fromEntries(Object.keys(ETA).map(k => [k, +b.eta?.[k]]).filter(([k, v]) => v >= ETA[k][1] && v <= ETA[k][2]));
+      if (+b.h >= 100 && +b.h <= 230) set.h = +b.h;
+      if (Object.keys(eta).length) set.eta = eta;
+      if (ageOf(b.born)) { const old = set.age; set.born = b.born; syncAge(); if (!old) set.max = set.alert = 220 - set.age; }
+      save('set', set); drawSet();
+    }
+    alert(save('plans', mine) && save('hist', hist) && save('wts', wts) ? 'Záloha je načítaná.' : 'Zálohu sa nepodarilo uložiť.');
   } catch (err) { alert('Súbor sa nedá načítať: ' + err.message); }
   e.target.value = '';
 };
 $('bCopy').onclick = async () => { try { await navigator.clipboard.writeText(logs.join('\n')); $('bCopy').textContent = 'Skopírované'; setTimeout(() => { $('bCopy').textContent = 'Kopírovať záznam'; }, 2000); } catch { alert('Kopírovanie zlyhalo, spravte snímku obrazovky.'); } };
 
 function tab(t) {
-  micStop();
-  for (const n of ['run', 'plan', 'hist', 'set']) $('t-' + n).hidden = n !== t;
+  micStop(); if (t !== 'w') { if (weigh) weighEnd(); $('wMsg').hidden = true; }
+  for (const n of ['run', 'plan', 'hist', 'w', 'set']) $('t-' + n).hidden = n !== t;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  ({ run: draw, plan: drawPlans, hist: drawHist, set: drawSet })[t](); scrollTo(0, 0);
+  ({ run: draw, plan: drawPlans, hist: drawHist, w: drawW, set: drawSet })[t](); scrollTo(0, 0);
 }
 document.querySelector('nav').onclick = e => { const t = e.target.dataset.t; if (t) tab(t); };
 
 const unsaved = load('rec', null); // tréning, ktorý prerušilo zatvorenie aplikácie
 if (unsaved) { hist.unshift(unsaved); if (save('hist', hist)) localStorage.removeItem('rec'); msg('Prerušený tréning som uložil do histórie.'); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
-micButton(); drawOffer(); draw(); autoConnect();
+syncAge(); micButton(); drawOffer(); draw(); autoConnect();

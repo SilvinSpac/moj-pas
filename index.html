@@ -38,7 +38,7 @@ label.chk{display:flex;gap:12px;align-items:center;color:var(--tx);font-size:16p
 .pick{margin:28px 0 16px}.pick h1{font-size:30px;line-height:1.15;margin:0 0 6px}
 .big{width:100%;min-height:72px;font-size:21px;margin-bottom:12px}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;min-height:62px;border:0;border-radius:0;background:none;color:var(--mut);font-size:14px;padding:4px}
+nav button{flex:1;min-height:62px;border:0;border-radius:0;background:none;color:var(--mut);font-size:13px;padding:4px 0}
 nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px var(--acc)}
 .seg button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
 .item{border-top:1px solid var(--line);padding:14px 0}
@@ -58,6 +58,11 @@ dialog::backdrop{background:#000a}
 #count{position:fixed;inset:0;background:#10151af2;display:grid;place-content:center;text-align:center;font-size:20px;z-index:5}
 #count .num{font-size:min(180px,45vh);color:var(--acc)}
 pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--card);padding:10px;border-radius:8px;max-height:260px;overflow:auto}
+/* váha */
+input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#wMsg{margin:0 0 12px;padding:12px;border-radius:10px;background:#3a2d10;color:#ffdf9e}
+#wGraf{display:block;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent}#wGraf polyline{fill:none;stroke:var(--acc);stroke-width:2.5;stroke-linejoin:round}#wGraf circle{fill:var(--bg);stroke:var(--acc);stroke-width:2}#wGraf .on{fill:var(--acc)}#wGraf text{font-size:12px;fill:var(--mut)}#wGraf:focus-visible{outline:3px solid #7cc4ff}
+.wtiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.wtiles button{padding:10px 2px;font-size:13px;color:var(--mut)}.wtiles .num{display:block;font-size:20px;margin-bottom:4px;color:var(--tx)}.wtiles .on{border-color:var(--acc)}.wtiles .on .num{color:var(--acc)}
+.wrow{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}.eta{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 /* súhrn v histórii */
 #hSum .seg button{padding:8px 2px;font-size:15px}
 .hnav{display:flex;align-items:center;justify-content:space-between;min-height:48px;margin:10px 0}.hnav b{flex:1;text-align:center}.hnav button{width:48px;font-size:22px;padding:0}
@@ -120,17 +125,23 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
 
 <section id="t-plan" hidden><div id="planList"></div><div id="editor" hidden></div></section>
 <section id="t-hist" hidden><h1>História</h1><div id="hSum"></div><div id="hist"></div></section>
+<section id="t-w" hidden><h1>Váha</h1><div id="wMsg" role="status" hidden></div><div id="wView"></div></section>
 <section id="t-set" hidden>
   <h1>Nastavenia</h1>
   <div class="row">
-    <label>Vek<input id="iAge" type="number" inputmode="numeric" min="10" max="99"></label>
-    <label>Hmotnosť (kg)<input id="iKg" type="number" inputmode="decimal" min="30" max="250"></label>
+    <label>Dátum narodenia<input id="iBorn" type="date" min="1925-01-01"></label>
+    <label>Výška (cm)<input id="iH" type="number" inputmode="numeric" min="100" max="230"></label>
+  </div>
+  <p class="mut" id="ageNow" style="margin-top:0"></p>
+  <label>Hmotnosť (kg), po odvážení sa prepíše sama<input id="iKg" type="number" inputmode="decimal" step="0.1" min="30" max="250"></label>
+  <div>
   </div>
   <div class="row">
     <label>Maximálny tep<input id="iMax" type="number" inputmode="numeric" min="100" max="230"></label>
     <label>Upozorniť pri tepe<input id="iAlert" type="number" inputmode="numeric" min="80" max="230"></label>
   </div>
-  <p class="mut">Po zadaní veku sa obe hodnoty tepu predvyplnia na 220 mínus vek. Hmotnosť slúži na odhad kalórií, bez nej sa ukážu kalórie z pásu.</p>
+  <p class="mut">Po zadaní dátumu narodenia sa obe hodnoty tepu predvyplnia na 220 mínus vek a po narodeninách sa upravia samy, ak ste ich neprepísali. Hmotnosť slúži na odhad kalórií, bez nej sa ukážu kalórie z pásu.</p>
+  <details><summary style="padding:10px 0">Váha: hodnoty z aplikácie ETA</summary><p class="mut">Opíšte jedno meranie. Podľa neho sa odhaduje tuk, voda a ostatné hodnoty. Keď sa hmotnosť zmení o viac kíl, opíšte nové.</p><div id="etaF" class="eta"></div></details>
   <h2>Rýchlosť</h2>
   <label>Najvyššia rýchlosť, ktorú smie aplikácia nastaviť (km/h)<input id="iLim" inputmode="decimal"></label>
   <label>Zrýchľovanie<select id="iRamp"><option value="slow">Pomalé (o 1 km/h za 5 sekúnd)</option><option value="mid">Stredné (o 1 km/h za 3 sekundy)</option><option value="fast">Rýchle (o 1 km/h za 2 sekundy)</option></select></label>
@@ -156,13 +167,13 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--ca
   <div class="row"><button id="bExp">Uložiť zálohu</button><button id="bImp">Načítať zálohu</button></div>
   <input id="fImp" type="file" accept=".json,application/json" hidden>
   <h2>Diagnostika</h2>
-  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.7</p>
+  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.8</p>
   <div class="row"><button id="bCopy">Kopírovať záznam</button><button id="bShare">Zdieľať záznam</button></div><pre id="log"></pre>
 </section>
 </main>
 <nav>
   <button data-t="run" class="on">Štart</button><button data-t="plan">Tréningy</button>
-  <button data-t="hist">História</button><button data-t="set">Nastavenia</button>
+  <button data-t="hist">História</button><button data-t="w">Váha</button><button data-t="set">Nastavenia</button>
 </nav>
 
 <div id="panel" hidden>
