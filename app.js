@@ -390,7 +390,7 @@ $('bStart').onclick = async () => {
   if (!tm || run.state !== 'idle') return;
   Object.assign(run, { state: 'waiting', hold: false, t: 0, dist: 0, step: 0, st: 0, samples: [], nextS: 0, hrS: 0, hrN: 0, hrMax: 0, at: Date.now(), demo: !!tm.demo, warn10: false, beeped: 9, hrWarn: 0, plan: p, limit: lim, goal: null, inclGoal: null, incl: null, kcal: 0, tkcal: 0, slowing: false });
   run.out = []; run.changed = false; run.cmdAt = 0; run.seg = null; beginStep();
-  $('pProf').innerHTML = p ? profile(p) : '';
+  $('pProf').innerHTML = p ? profile(p, false, 44, Math.max(innerWidth, innerHeight) - 28) : '';
   msg(''); wake(); draw(); beep(); fullPanel(true); micSync();
   if (tm.speed > 0) return onSpeed();
   if (ctl()) { if (!await startBelt() && run.state === 'waiting') endRun(); }
@@ -729,10 +729,54 @@ function draw() {
 setInterval(() => { tick(); if (run.state !== 'idle' || !$('t-run').hidden) draw(); }, 250);
 
 /* ---------- tréningy ---------- */
-function profile(p) {
-  const T = total(p), m = Math.max(...p.steps.map(s => s.speed), 1); let x = 0;
-  return `<svg class="prof" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">${p.steps.map(s => { const w = s.dur / T * 100, h = s.speed / m * 20, r = `<rect x="${x}" y="${20 - h}" width="${Math.max(w - .4, .2)}" height="${h}" fill="#ffb224"/>`; x += w; return r; }).join('')}</svg>`;
+/* Graf tréningu: stĺpce sú rýchlosť, červená čiara sklon (vlastná mierka). S tap = true sa dá ťukať na jednotlivé časti. */
+let grafId = 0;
+function profile(p, tap = true, H = 80, W = Math.min(innerWidth, 640) - 32) {
+  const T = total(p), m = Math.max(...p.steps.map(s => s.speed), 1), up = s => Math.max(0, s.incl || 0), top = Math.max(...p.steps.map(up)), id = 'gr' + ++grafId, f = v => +v.toFixed(2);
+  let t = 0; const pts = [], info = [];
+  const bars = p.steps.map(s => {
+    const x = t / T * W, w = Math.max(s.dur / T * W - 1, .5), h = s.speed / m * H; t += s.dur;
+    pts.push([x, t / T * W, H - 3 - up(s) / Math.max(8, top) * (H - 7)]);
+    info.push([t / T, `${nf(s.speed)} km/h, sklon ${nf(s.incl || 0, s.incl % 1 ? 1 : 0)} %`, `${s.name}, ${hms(s.dur)}`]);
+    const r = (hh, c) => `<rect x="${f(x)}" y="${f(H - h)}" width="${f(w)}" height="${f(hh)}" fill="${c}"/>`;
+    return `<g>${r(h, `url(#${id})`)}${r(Math.min(h, H > 50 ? 3 : 2), '#ffb224')}</g>`;
+  }).join('');
+  let d = `M0 ${f(pts[0][2])}`;
+  pts.forEach(([a, b, y], i) => {
+    const n = pts[i + 1]; if (!n) { d += `L${f(b)} ${f(y)}`; return; }
+    const dy = n[2] - y; if (!dy) return;
+    const r = Math.min(6, Math.abs(dy) / 2, (b - a) / 2, (n[1] - n[0]) / 2), k = Math.sign(dy) * r;
+    d += `L${f(b - r)} ${f(y)}Q${f(b)} ${f(y)} ${f(b)} ${f(y + k)}L${f(b)} ${f(n[2] - k)}Q${f(b)} ${f(n[2])} ${f(b + r)} ${f(n[2])}`;
+  });
+  const line = (c, w) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  const svg = `<svg class="prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${H}"><stop offset="0" stop-color="#ffb224" stop-opacity=".62"/><stop offset="1" stop-color="#ffb224" stop-opacity=".08"/></linearGradient></defs>${bars}${top ? line('#10151a', 5) + line('#ff4d4f', 2.5) : ''}</svg>`;
+  return tap ? `<div class="graf" tabindex="0" role="group" aria-label="Graf tréningu, šípkami prejdete jednotlivé časti" data-b="${esc(JSON.stringify(info))}">${svg}<div class="bub" aria-live="polite" hidden><b></b><span></span></div></div>` : svg;
 }
+/* Bublina s rýchlosťou a sklonom časti; i = -1 ju zavrie. Otvorená je najviac jedna. */
+function grafSel(g, i) {
+  for (const o of document.querySelectorAll('.graf.sel')) if (o !== g || i < 0) { o.classList.remove('sel'); o.querySelector('.bub').hidden = true; delete o.dataset.i; }
+  if (!g || i < 0 || +g.dataset.i === i) return;
+  const b = JSON.parse(g.dataset.b), u = g.querySelector('.bub'), a = i ? b[i - 1][0] : 0;
+  g.dataset.i = i; g.classList.add('sel');
+  g.querySelectorAll('g').forEach((x, n) => x.classList.toggle('on', n === i));
+  u.hidden = false; u.style.left = 0; u.children[0].textContent = b[i][1]; u.children[1].textContent = b[i][2];
+  u.style.left = clamp((a + b[i][0]) / 2 * g.clientWidth - u.offsetWidth / 2, 0, Math.max(0, g.clientWidth - u.offsetWidth)) + 'px';
+}
+const grafAt = (g, e) => { const r = g.getBoundingClientRect(), q = (e.clientX - r.left) / r.width, b = JSON.parse(g.dataset.b), i = b.findIndex(x => q < x[0]); return i < 0 ? b.length - 1 : i; };
+let grafDrag = null, grafMoved = false;
+document.addEventListener('pointerdown', e => { const g = e.target.closest?.('.graf'); grafMoved = false; grafDrag = g && { g, x: e.clientX }; });
+document.addEventListener('pointermove', e => { if (!grafDrag || (!grafMoved && Math.abs(e.clientX - grafDrag.x) < 8)) return; grafMoved = true; grafSel(grafDrag.g, grafAt(grafDrag.g, e)); });
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => { grafDrag = null; });
+document.addEventListener('click', e => {
+  if (grafMoved) { grafMoved = false; return; } // koniec ťahania po grafe
+  const g = e.target.closest?.('.graf'), i = g ? grafAt(g, e) : -1;
+  grafSel(g, g && +g.dataset.i === i ? -1 : i);
+});
+document.addEventListener('keydown', e => {
+  const g = e.target.closest?.('.graf'), k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!g) return;
+  if (e.key === 'Escape') grafSel(g, -1);
+  if (k) { e.preventDefault(); grafSel(g, clamp(+(g.dataset.i ?? -1) + k, 0, JSON.parse(g.dataset.b).length - 1)); }
+});
 /* Koľkokrát a kedy naposledy sa tréning cvičil. Staršie záznamy nemajú pid, tie sa hľadajú podľa názvu. */
 function usage(p) {
   const a = hist.filter(h => !h.demo && (h.pid ? h.pid === p.id : h.name === p.name));
@@ -795,7 +839,7 @@ function drawPlans() {
   const part = (title, a, none = '') => a.length ? `<h2>${title}</h2>${a.map(x => it(x.p, x.own, x)).join('')}` : none && `<h2>${title}</h2>${none}`;
   const it = (p, own, u) => {
     const mx = Math.max(...p.steps.map(s => s.speed)), fav = isFav(p.id);
-    return `<div class="item"><div class="ihead"><h3>${esc(p.name)}</h3>${u.n ? `<span class="mut cnt">Cvičené ${u.n}×</span>` : ''}<button data-a="fav" data-id="${p.id}" class="star${fav ? ' on' : ''}" aria-pressed="${fav}" aria-label="Obľúbený tréning">${fav ? '★' : '☆'}</button></div><div class="mut">${hms(total(p))}, najviac ${nf(mx)} km/h, ${inclText(p)}${mx > set.limit ? `. Je to nad váš limit ${nf(set.limit)} km/h, pred štartom si vyberiete úpravu` : ''}</div><div class="desc">${esc(describe(p))}</div>${profile(p)}
+    return `<div class="item"><div class="ihead"><h3>${esc(p.name)}</h3>${u.n ? `<span class="mut cnt">Cvičené ${u.n}×</span>` : ''}<button data-a="fav" data-id="${p.id}" class="star${fav ? ' on' : ''}" aria-pressed="${fav}" aria-label="Obľúbený tréning">${fav ? '★' : '☆'}</button></div><div class="mut">${hms(total(p))}, najviac ${nf(mx)} km/h, ${inclText(p)}${mx > set.limit ? `. Je to nad váš limit ${nf(set.limit)} km/h, pred štartom si vyberiete úpravu` : ''}</div><div class="desc">${esc(describe(p))}</div>${profile(p, true, 46)}
     <div class="row"><button class="pri" data-a="use" data-id="${p.id}">Vybrať</button><button data-a="edit" data-id="${p.id}">${own ? 'Upraviť' : 'Kopírovať a upraviť'}</button>${own ? `<button data-a="del" data-id="${p.id}">Zmazať</button>` : ''}</div></div>`;
   };
   $('planList').innerHTML = `<h1>Tréningy</h1><div class="row"><button class="pri" data-a="new">Nový tréning</button><button data-a="gen">Nové intervaly</button></div>
