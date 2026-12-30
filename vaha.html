@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="sk" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="robots" content="noindex">
+<title>Skúška váhy</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:16px;background:#10151a;color:#f2f5f7;font:16px/1.4 system-ui,sans-serif}
+h1{font-size:22px;margin:0 0 12px}
+button{display:block;width:100%;min-height:56px;margin:10px 0;border:1px solid #2d3742;border-radius:10px;background:#1a2129;color:inherit;font:inherit;font-size:18px}
+button.pri{background:#ffb224;border-color:#ffb224;color:#1b1300;font-weight:700}
+button:disabled{opacity:.4}
+#kg{font-size:64px;font-weight:700;line-height:1.1;text-align:center;margin:14px 0 0;font-variant-numeric:tabular-nums}
+#stav{padding:12px;border-radius:10px;background:#3a2d10;color:#ffdf9e}
+.mut{color:#9dabb8;font-size:14px;text-align:center;margin:0 0 14px}
+pre{white-space:pre-wrap;word-break:break-all;font-size:13px;background:#1a2129;padding:10px;border-radius:8px;min-height:80px}
+</style>
+</head>
+<body>
+<h1>Skúška váhy</h1>
+<div id="stav" role="status">Krátko stúpte na váhu, zostúpte a ťuknite na Pripojiť váhu.</div>
+<button id="con" class="pri">Pripojiť váhu</button>
+<div id="kg">–</div>
+<p class="mut">odhad hmotnosti v kg, porovnajte ho s displejom váhy</p>
+<button id="copy" disabled>Kopírovať záznam</button>
+<pre id="log"></pre>
+<script>
+// Iba počúva (FFB2), do váhy nič nezapisuje.
+const $ = i => document.getElementById(i), rows = [];
+let t0 = 0, dev = null;
+const stav = t => { $('stav').textContent = t; };
+const show = () => { $('log').textContent = rows.map(r => `${r.t}  ${r.x}${r.n > 1 ? `  (${r.n}×)` : ''}`).join('\n'); $('copy').disabled = !rows.length; };
+function add(x) {
+  const l = rows.at(-1); if (l && l.x === x) l.n++; else rows.push({ t: ((Date.now() - t0) / 1000).toFixed(1).padStart(5), x, n: 1 });
+  show();
+}
+function onData(e) {
+  const v = e.target.value, b = Array.from({ length: v.byteLength }, (_, i) => v.getUint8(i));
+  const ok = b.length === 8 && (b.slice(2, 7).reduce((a, c) => a + c, 0) & 255) === b[7];
+  add(b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join('-') + (ok ? '' : '  súčet nesedí'));
+  if (ok && b[0] === 0xAC && b[1] === 2 && b[2] < 0x10) $('kg').textContent = ((b[2] << 8 | b[3]) / 10).toFixed(1).replace('.', ',');
+}
+$('con').onclick = async () => {
+  if (!navigator.bluetooth) return stav('Tento prehliadač nevie Bluetooth. Otvorte stránku v Chrome na telefóne.');
+  $('con').disabled = true;
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'ETA' }, { services: [0xffb0] }], optionalServices: [0xffb0] });
+    stav('Pripájam váhu…');
+    dev.ongattserverdisconnected = () => { add('váha sa odpojila'); $('con').disabled = false; stav('Váha sa odpojila. Ak ste sa už odvážili, ťuknite na Kopírovať záznam.'); };
+    const c = await (await (await dev.gatt.connect()).getPrimaryService(0xffb0)).getCharacteristic(0xffb2);
+    if (!t0) t0 = Date.now();
+    add('pripojené');
+    c.oncharacteristicvaluechanged = onData;
+    await c.startNotifications();
+    stav('Pripojené. Postavte sa naboso na váhu a počkajte na koniec merania.');
+  } catch (e) {
+    if (dev?.gatt?.connected) dev.gatt.disconnect();
+    $('con').disabled = false;
+    stav(e.name === 'NotFoundError' ? 'Váha nebola vybraná. Krátko na ňu stúpte a skúste to znova.' : `Nepodarilo sa pripojiť: ${e.message}. Krátko stúpte na váhu a skúste to znova.`);
+  }
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('log').textContent); stav('Záznam je skopírovaný. Vložte ho do správy.'); }
+  catch { getSelection().selectAllChildren($('log')); stav('Záznam je označený, podržte naň prst a dajte Kopírovať.'); }
+};
+</script>
+</body>
+</html>
