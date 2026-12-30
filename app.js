@@ -40,7 +40,7 @@ function say(t) {
 }
 
 /* ---------- dáta ---------- */
-const set = Object.assign({ age: null, max: null, limit: 10, voice: true, control: false, kg: null, alert: null, ramp: 'mid', count: false, mic: 'off', words: {}, wide: true }, load('set', {}));
+const set = Object.assign({ age: null, max: null, limit: 10, voice: true, control: false, kg: null, alert: null, ramp: 'mid', count: false, mic: 'off', words: {}, wide: true, tint: false }, load('set', {}));
 if (set.v !== 2) { set.v = 2; if (set.age) set.max = set.alert = 220 - set.age; save('set', set); }
 const S = (name, min, speed, incl = 0) => ({ name, dur: Math.round(min * 60), speed, incl });
 const rep = (n, ...a) => Array.from({ length: n }, () => a.map(x => ({ ...x }))).flat();
@@ -389,8 +389,7 @@ $('bStart').onclick = async () => {
   }
   if (!tm || run.state !== 'idle') return;
   Object.assign(run, { state: 'waiting', hold: false, t: 0, dist: 0, step: 0, st: 0, samples: [], nextS: 0, hrS: 0, hrN: 0, hrMax: 0, at: Date.now(), demo: !!tm.demo, warn10: false, beeped: 9, hrWarn: 0, plan: p, limit: lim, goal: null, inclGoal: null, incl: null, kcal: 0, tkcal: 0, slowing: false });
-  run.out = []; run.changed = false; run.cmdAt = 0; run.seg = null; beginStep();
-  $('pProf').innerHTML = p ? profile(p, false, 44, Math.max(innerWidth, innerHeight) - 28) : '';
+  run.out = []; run.changed = false; run.cmdAt = 0; run.seg = null; run.base = p; beginStep(); drawProf();
   msg(''); wake(); draw(); beep(); fullPanel(true); micSync();
   if (tm.speed > 0) return onSpeed();
   if (ctl()) { if (!await startBelt() && run.state === 'waiting') endRun(); }
@@ -492,9 +491,9 @@ function makeDraft(closed) {
   if (!run.plan || !run.changed) return;
   const steps = closed ? run.out : [...run.out, ...stepParts(false), ...run.plan.steps.slice(run.step + 1).map(s => ({ ...s }))];
   const key = a => JSON.stringify(a.map(s => [s.dur, s.speed, s.incl || 0]));
-  if (!steps.length || key(steps) === key(run.plan.steps)) return; // zmena sa vrátila späť
+  if (!steps.length || key(steps) === key(run.base.steps)) return; // zmena sa vrátila späť
   const n = run.plan.name;
-  draft = { from: run.plan.id, was: total(run.plan), kind: kindOf(run.plan), name: / – upravený$/.test(n) ? n : n.slice(0, 48) + ' – upravený', steps };
+  draft = { from: run.plan.id, was: total(run.base), kind: kindOf(run.plan), name: / – upravený$/.test(n) ? n : n.slice(0, 48) + ' – upravený', steps };
   save('draft', draft);
 }
 function drawOffer() {
@@ -515,10 +514,19 @@ $('offer').onclick = e => {
   if (!save('plans', mine)) { alert('Tréning sa nepodarilo uložiť.'); return; }
   plan = p; planKind = p.kind; endDraft(); msg(`Tréning „${p.name}“ je uložený medzi vašimi.`); draw();
 };
-function announce() {
+const inclSay = v => v ? `sklon ${nf(v, v % 1 ? 1 : 0)} percent` : 'bez sklonu';
+/* Upozornenie 10 sekúnd vopred: povie iba to, čo sa zmení */
+function warnText(n) {
+  if (!n) return 'O desať sekúnd koniec.';
+  const g = run.seg, a = [], i = n.incl || 0;
+  if (n.speed !== g.speed || i === g.incl) a.push(`rýchlosť ${nf(n.speed)}`);
+  if (i !== g.incl) a.push(inclSay(i));
+  return `O desať sekúnd ${a.join(', ')}.`;
+}
+function announce(was = 0) {
   const s = run.seg; // po pauze platí naposledy zvolená rýchlosť a sklon
   if (!run.plan || !s) return;
-  say(`${s.name}. ${nf(s.speed)} kilometra za hodinu.` + (s.incl ? ` Sklon ${nf(s.incl, 0)} percent.` : ''));
+  say(`${s.name}. ${nf(s.speed)} kilometra za hodinu.` + (s.incl ? ` Sklon ${nf(s.incl, s.incl % 1 ? 1 : 0)} percent.` : was ? ' Bez sklonu.' : ''));
   setGoal(s.speed);
   if (s.incl || run.changed || run.plan.steps.some(x => x.incl)) setIncl(s.incl);
 }
@@ -526,7 +534,7 @@ function nextStep(skipped) {
   run.out.push(...stepParts(skipped)); if (skipped) run.changed = true;
   run.st = 0; run.warn10 = false; run.beeped = 9;
   if (run.step + 1 >= run.plan.steps.length) return finish(true);
-  run.step++; beginStep(); announce();
+  const was = run.seg.incl; run.step++; beginStep(); announce(was);
 }
 function tick() {
   const now = performance.now(), dt = Math.min((now - last) / 1000, 2) * (run.demo ? FAST : 1); // po uspatí telefónu sa kroky nepreskočia
@@ -547,7 +555,7 @@ function tick() {
   if (!st) return;
   run.st += dt; run.seg.dur += dt; watchBelt(dt / (run.demo ? FAST : 1));
   const s = st[run.step], n = st[run.step + 1], left = s.dur - run.st;
-  if (left <= 10 && left > 0 && s.dur > 20 && !run.warn10) { run.warn10 = true; say(n ? `O desať sekúnd ${nf(n.speed)}.` : 'O desať sekúnd koniec.'); }
+  if (left <= 10 && left > 0 && s.dur > 20 && !run.warn10) { run.warn10 = true; say(warnText(n)); }
   if (set.count && s.dur >= 10 && left > 0 && left <= 3 && Math.ceil(left) < run.beeped) { run.beeped = Math.ceil(left); beep(660); }
   if (left <= 0) nextStep();
 }
@@ -569,9 +577,20 @@ function changeIncl(d) {
   setIncl(v); userChange({ incl: v }); say(`Sklon ${nf(v, 0)}`);
 }
 function skip() { if (run.state === 'running' && run.plan) nextStep(true); }
+/* Opakuj: práve bežiaca časť sa predĺži o svoju pôvodnú dĺžku. Pásu sa nič neposiela, rýchlosť a sklon ostávajú.
+   run.plan je potom kópia, pôvodný tréning zostáva v run.base. */
+const durSay = s => [[Math.floor(s / 60), 'minútu', 'minúty', 'minút'], [s % 60, 'sekundu', 'sekundy', 'sekúnd']].filter(x => x[0]).map(x => `${x[0]} ${words(...x)}`).join(' ');
+function again() {
+  if (run.state !== 'running' || !run.plan) return;
+  const i = run.step, add = run.base.steps[i].dur, dur = run.plan.steps[i].dur + add;
+  if (dur > 14400) return msg('Táto časť sa už nedá predĺžiť.');
+  run.plan = { ...run.plan, steps: run.plan.steps.map((s, k) => k === i ? { ...s, dur } : s) };
+  run.changed = true; run.warn10 = false; run.beeped = 9;
+  drawProf(); draw(); say(`Predĺžené o ${durSay(add)}.`); msg(`Časť „${run.seg.name}“ je predĺžená o ${hms(add)}.`); // potvrdenie nesmie obsahovať slovo povelu
+}
 $('bMinus').onclick = () => changeSpeed(-1); $('bPlus').onclick = () => changeSpeed(1);
 $('bDown').onclick = () => changeIncl(-1); $('bUp').onclick = () => changeIncl(1);
-$('bSkip').onclick = skip;
+$('bSkip').onclick = skip; $('bAgain').onclick = again;
 $('bChoose').onclick = () => tab('plan');
 $('bClear').onclick = () => { plan = null; draw(); };
 
@@ -584,6 +603,7 @@ const CMDS = { // stop je prvý: má prednosť
   up: ['Sklon o 1 vyššie', 'hore', () => changeIncl(1)],
   down: ['Sklon o 1 nižšie', 'dole', () => changeIncl(-1)],
   skip: ['Preskočiť časť tréningu', 'preskoč, preskočiť, ďalej', skip],
+  again: ['Zopakovať časť tréningu (predĺži ju o rovnaký čas)', 'opakuj, zopakuj, opakovať, ešte raz, predĺž', again],
 };
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
 const wordsOf = k => (set.words[k] || CMDS[k][1]).split(',').map(norm).filter(Boolean);
@@ -602,7 +622,8 @@ function micButton() { $('bMic').hidden = !Rec || set.mic === 'off'; $('bMic').c
 function micStop() { const r = rec; rec = null; try { r?.abort(); } catch {} micButton(); }
 function micSync() { micWant = set.mic === 'on' && run.state !== 'idle'; if (micWant) { if (!rec) micStart(); } else micStop(); }
 function voiceCmd(k) {
-  if (k !== 'stop' && (window.speechSynthesis?.speaking || (k === lastCmd && Date.now() - lastCmdAt < 1500))) return; // vlastný hlas a zdvojené výsledky
+  // vlastný hlas a zdvojené výsledky; opakuj sa hovorí práve počas upozornenia, preto mu hlas aplikácie neprekáža
+  if (k !== 'stop' && ((k !== 'again' && window.speechSynthesis?.speaking) || (k === lastCmd && Date.now() - lastCmdAt < (k === 'again' ? 3000 : 1500)))) return;
   lastCmd = k; lastCmdAt = Date.now(); log('Povel: ' + k); CMDS[k][2]();
 }
 const SERVICE = 'Skontrolujte v telefóne: Nastavenia → Aplikácie → Google → Povolenia → Mikrofón → Povoliť. V Obchode Play aktualizujte „Google“ a „Rozpoznávanie a syntéza reči od Googlu“. Potom reštartujte Chrome.';
@@ -691,6 +712,15 @@ function layout() {
   $('panel').classList.toggle('wide', land || rot);
   for (const i of ['panel', 'count']) $(i).classList.toggle('rot', rot);
 }
+function drawProf() { $('pProf').innerHTML = run.plan ? profile(run.plan, false, 44, Math.max(innerWidth, innerHeight) - 28) : ''; }
+/* Farebné pozadie: modrá pomaly, oranžová stredne a zahriatie, červená rýchlo. Porovnáva sa s rýchlosťami v tréningu, bez tréningu s limitom. */
+function tintOf() {
+  if (run.state !== 'running') return 'none';
+  const p = run.plan; if (p && /^(rozohr|zohr|zahr)/i.test(run.seg.name)) return 'mid';
+  const a = p ? p.steps.map(s => s.speed) : [1, limit()], lo = Math.min(...a), hi = Math.max(...a);
+  const q = hi - lo < .5 ? .5 : ((p ? run.seg.speed : tm?.speed || 0) - lo) / (hi - lo);
+  return q < .45 ? 'slow' : q < .7 ? 'mid' : 'fast';
+}
 let pickKey = '';
 $('pMsg').onclick = () => { $('pMsg').hidden = true; };
 function draw() {
@@ -703,7 +733,7 @@ function draw() {
     $('bClear').hidden = !plan; $('bDemo').hidden = !!tm;
     return;
   }
-  layout();
+  layout(); if (set.tint) $('panel').dataset.tint = tintOf(); else delete $('panel').dataset.tint;
   const v = tm?.speed || 0, z = zoneOf(hr), p = run.plan, running = run.state === 'running', c = running && ctl();
   $('vSpeed').textContent = nf(v); $('vTime').textContent = hms(Math.floor(run.t)); $('vDist').textContent = nf(run.dist / 1000, 2);
   $('vKcal').textContent = kcal() || '–'; $('vIncl').textContent = nf(tm?.incl || run.incl || 0, 0); $('vPace').textContent = v >= 1 ? hms(3600 / v) : '–';
@@ -720,7 +750,7 @@ function draw() {
   $('pPos').hidden = !p; $('pPos').style.width = (p ? el / T * 100 : 0) + '%';
   const can = !!tm && tm.canCtl;
   for (const b of ['bMinus', 'bPlus', 'bDown', 'bUp']) { $(b).hidden = !can || (b[1] !== 'M' && b[1] !== 'P' && !tm.iRange); $(b).disabled = !c; }
-  $('bSkip').hidden = !p; $('bSkip').disabled = !running;
+  for (const b of ['bSkip', 'bAgain']) { $(b).hidden = !p; $(b).disabled = !running; }
   const rs = can && (run.state === 'paused' || (running && run.hold));
   $('bPause').hidden = !can || rs; $('bPause').disabled = !running;
   $('bResume').hidden = !rs; $('bResume').textContent = running ? 'Znova riadiť pás' : 'Pokračovať';
@@ -1119,9 +1149,17 @@ function syncAge() {
 }
 
 /* ---------- nastavenia ---------- */
+function drawWAge() {
+  const q = wts[0], day = t => new Date(t).setHours(0, 0, 0, 0), n = q ? Math.round((day(Date.now()) - day(q.at)) / 864e5) : 0, old = n > 14;
+  $('wAge').className = old ? 'old' : 'mut'; $('iKg').classList.toggle('old', old);
+  if (!q) { $('wAge').textContent = 'V aplikácii zatiaľ nie je žiadne váženie.'; return; }
+  const txt = `Posledné váženie: ${new Date(q.at).toLocaleDateString('sk')} (${n < 1 ? 'dnes' : n === 1 ? 'včera' : `pred ${n} dňami`}), ${nf(q.kg)} kg`;
+  $('wAge').innerHTML = old ? `<div><b>Dávno ste sa nevážili</b><span>${txt}</span></div><button>Odvážiť sa</button>` : txt;
+}
+$('wAge').onclick = e => { if (e.target.matches('button')) tab('w'); };
 function drawSet() {
   syncAge(); $('iBorn').value = set.born ?? ''; $('ageNow').textContent = set.age ? `Vek: ${set.age}${set.born ? '' : ' (zadaný ručne, po doplnení dátumu sa bude meniť sám)'}` : ''; $('iH').value = set.h ?? ''; $('etaF').innerHTML = Object.entries(ETA).map(([k, [l]]) => `<label>${l}<input data-e="${k}" inputmode="decimal" value="${set.eta?.[k] === undefined ? '' : String(set.eta[k]).replace('.', ',')}"></label>`).join(''); $('iMax').value = set.max ?? ''; $('iLim').value = nf(set.limit); $('iVoice').checked = set.voice;
-  $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iWide').checked = set.wide; $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
+  $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iWide').checked = set.wide; $('iTint').checked = set.tint; drawWAge(); $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
   $('words').innerHTML = Object.entries(CMDS).map(([k, c]) => `<label>${c[0]}<input data-k="${k}" maxlength="80" value="${esc(set.words[k] || c[1])}"></label>`).join('');
   $('ctlState').textContent = set.control ? 'Zapnuté. Aplikácia môže pás spustiť, zastaviť a meniť rýchlosť.' : 'Vypnuté. Aplikácia iba číta údaje a hovorí, akú rýchlosť si máte nastaviť.';
   $('bCtl').textContent = set.control ? 'Vypnúť ovládanie' : 'Zapnúť ovládanie';
@@ -1138,6 +1176,7 @@ $('iAlert').onchange = e => { set.alert = num(e.target, 80, 230); save('set', se
 $('iRamp').onchange = e => { set.ramp = e.target.value; save('set', set); };
 $('iCount').onchange = e => { set.count = e.target.checked; save('set', set); };
 $('iWide').onchange = e => { set.wide = e.target.checked; save('set', set); };
+$('iTint').onchange = e => { set.tint = e.target.checked; save('set', set); };
 $('iMic').onchange = e => { set.mic = e.target.value; save('set', set); };
 $('words').onchange = e => { const k = e.target.dataset.k; if (k) { set.words[k] = e.target.value.split(',').some(norm) ? e.target.value : ''; save('set', set); if (!set.words[k]) e.target.value = CMDS[k][1]; } };
 $('bWords').onclick = () => { set.words = {}; save('set', set); drawSet(); };

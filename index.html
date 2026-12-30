@@ -63,6 +63,7 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
 #wGraf{display:block;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent}#wGraf polyline{fill:none;stroke:var(--acc);stroke-width:2.5;stroke-linejoin:round}#wGraf circle{fill:var(--bg);stroke:var(--acc);stroke-width:2}#wGraf .on{fill:var(--acc)}#wGraf text{font-size:12px;fill:var(--mut)}#wGraf:focus-visible{outline:3px solid #7cc4ff}
 .wtiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.wtiles button{padding:10px 2px;font-size:13px;color:var(--mut)}.wtiles .num{display:block;font-size:20px;margin-bottom:4px;color:var(--tx)}.wtiles .on{border-color:var(--acc)}.wtiles .on .num{color:var(--acc)}
 .wrow{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}.eta{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+#wAge{margin:-2px 0 16px}#wAge.old{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--acc);border-radius:10px;background:#3a2d10;color:#ffdf9e;font-size:14px}#wAge.old div{flex:1}#wAge.old b{display:block;font-size:16px}#wAge button{background:var(--acc);border-color:var(--acc);color:#1b1300;font-weight:700}#iKg.old{border-color:var(--acc);color:var(--acc)}
 /* súhrn v histórii */
 #hSum .seg button{padding:8px 2px;font-size:15px}
 .hnav{display:flex;align-items:center;justify-content:space-between;min-height:48px;margin:10px 0}.hnav b{flex:1;text-align:center}.hnav button{width:48px;font-size:22px;padding:0}
@@ -95,7 +96,7 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
 #pMsg{position:absolute;inset:0;padding:6px 12px;display:flex;align-items:center;line-height:1.2;font-size:15px}
 .pbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pbtn button{min-height:58px;font-size:17px;font-weight:700;padding:4px;line-height:1.15}
-#bStop{grid-column:1/-1}
+#bStop{grid-column:1/-1}#bPause:not([hidden])~#bStop,#bResume:not([hidden])~#bStop{grid-column:auto}
 #panel.wide{gap:6px}
 .wide .pmain{grid-template-columns:1fr 1.25fr 1fr;gap:12px}
 .wide .pmain .mid{grid-column:auto;order:0}
@@ -106,7 +107,21 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
 .wide .pstat>div{display:flex;align-items:baseline;gap:6px}
 .wide .pbtn{display:flex}.wide .pbtn button{flex:1;min-height:54px;font-size:16px}.wide #bStop{flex:1.5}
 .rot{inset:auto!important;top:0!important;left:100vw!important;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
-#panel.rot{padding:10px max(14px,env(safe-area-inset-bottom)) 10px max(14px,env(safe-area-inset-top))}</style>
+#panel.rot{padding:10px max(14px,env(safe-area-inset-bottom)) 10px max(14px,env(safe-area-inset-top))}
+/* farebné pozadie podľa rýchlosti: g1 stred, g2 vľavo hore, g3 vľavo dole, g4 vpravo */
+@property --g1{syntax:'<color>';inherits:false;initial-value:#10151a}
+@property --g2{syntax:'<color>';inherits:false;initial-value:#10151a}
+@property --g3{syntax:'<color>';inherits:false;initial-value:#10151a}
+@property --g4{syntax:'<color>';inherits:false;initial-value:#10151a}
+#panel[data-tint]{--mut:#ffffffe0;--line:#ffffff59;--card:#00000047;transition:--g1 1.5s,--g2 1.5s,--g3 1.5s,--g4 1.5s;
+ background:radial-gradient(ellipse 60% 75% at 0 0,var(--g2),transparent),radial-gradient(ellipse 55% 75% at 0 100%,var(--g3),transparent),radial-gradient(ellipse 50% 110% at 100% 60%,var(--g4),transparent),var(--g1)}
+#panel[data-tint=slow]{--g1:#2a5be0;--g2:#7a55dc;--g3:#5a45dc;--g4:#1670c8}
+#panel[data-tint=mid]{--g1:#b9500c;--g2:#c8372f;--g3:#c23f38;--g4:#a85a00}
+#panel[data-tint=fast]{--g1:#cc1c1c;--g2:#c4461a;--g3:#a92a9c;--g4:#c04a0a}
+[data-tint] #hrBox .num,[data-tint] #zone{color:var(--tx)}[data-tint] .ptop button.on{border-color:#fff;color:#fff}
+[data-tint] .pgraph{background:#10151ab3;border-radius:6px;overflow:hidden}
+[data-tint] button.stop{background:#fff;border-color:#fff;color:#b3161b}
+@media (prefers-reduced-motion:reduce){#panel[data-tint]{transition:none}}</style>
 </head>
 <body>
 <main>
@@ -134,8 +149,7 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
   </div>
   <p class="mut" id="ageNow" style="margin-top:0"></p>
   <label>Hmotnosť (kg), po odvážení sa prepíše sama<input id="iKg" type="number" inputmode="decimal" step="0.1" min="30" max="250"></label>
-  <div>
-  </div>
+  <div id="wAge"></div>
   <div class="row">
     <label>Maximálny tep<input id="iMax" type="number" inputmode="numeric" min="100" max="230"></label>
     <label>Upozorniť pri tepe<input id="iAlert" type="number" inputmode="numeric" min="80" max="230"></label>
@@ -153,6 +167,8 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
   <label class="chk"><input id="iCount" type="checkbox">Odpípať 3, 2, 1 pred zmenou kroku</label>
   <h2>Obrazovka</h2>
   <label class="chk"><input id="iWide" type="checkbox">Panel počas tréningu vždy na šírku</label>
+  <label class="chk"><input id="iTint" type="checkbox">Farebné pozadie podľa rýchlosti</label>
+  <p class="mut" style="margin-top:0">Modrá je pomaly, oranžová stredne a zahriatie, červená rýchlo.</p>
   <h2>Hlasové povely (vy hovoríte aplikácii)</h2>
   <label>Mikrofón<select id="iMic"><option value="off">Vypnutý</option><option value="tap">Počúva po ťuknutí na Mikrofón</option><option value="on">Počúva počas celého tréningu</option></select></label>
   <p class="mut">Povel povedzte samostatne, jedným slovom. Zvuk na rozpoznanie spracúva Google cez internet. Na zastavenie sa nespoliehajte len na hlas.</p>
@@ -167,7 +183,7 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
   <div class="row"><button id="bExp">Uložiť zálohu</button><button id="bImp">Načítať zálohu</button></div>
   <input id="fImp" type="file" accept=".json,application/json" hidden>
   <h2>Diagnostika</h2>
-  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.8</p>
+  <p class="mut">Ak niečo nefunguje, pošlite tento záznam Claudovi. Verzia aplikácie: 2.9</p>
   <div class="row"><button id="bCopy">Kopírovať záznam</button><button id="bShare">Zdieľať záznam</button></div><pre id="log"></pre>
 </section>
 </main>
@@ -194,7 +210,7 @@ input[type=date]{color-scheme:dark}.wkg{font-size:60px}#t-w .big{margin:14px 0}#
   <div class="pbtn">
     <button id="bMinus">Rýchlosť −1</button><button id="bPlus">Rýchlosť +1</button>
     <button id="bDown">Sklon −1</button><button id="bUp">Sklon +1</button>
-    <button id="bSkip">Preskočiť</button><button id="bPause">Pauza</button><button id="bResume" class="pri">Pokračovať</button>
+    <button id="bAgain">Opakovať</button><button id="bSkip">Preskočiť</button><button id="bPause">Pauza</button><button id="bResume" class="pri">Pokračovať</button>
     <button id="bStop" class="stop">STOP</button>
   </div>
 </div>
