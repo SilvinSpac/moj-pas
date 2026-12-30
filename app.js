@@ -40,7 +40,7 @@ function say(t) {
 }
 
 /* ---------- dáta ---------- */
-const set = Object.assign({ age: null, max: null, limit: 10, voice: true, control: false, kg: null, alert: null, ramp: 'mid', count: false, mic: 'off', words: {}, wide: true, tint: false }, load('set', {}));
+const set = Object.assign({ age: null, max: null, limit: 10, voice: true, control: false, kg: null, alert: null, ramp: 'mid', count: false, mic: 'off', words: {}, wide: true, tint: false, look: 'dark' }, load('set', {}));
 if (set.v !== 2) { set.v = 2; if (set.age) set.max = set.alert = 220 - set.age; save('set', set); }
 const S = (name, min, speed, incl = 0) => ({ name, dur: Math.round(min * 60), speed, incl });
 const rep = (n, ...a) => Array.from({ length: n }, () => a.map(x => ({ ...x }))).flat();
@@ -58,6 +58,15 @@ const kindOf = p => p.kind || (Math.max(...p.steps.map(s => s.speed)) <= 6 ? 'wa
 let planKind = 'walk';
 let mine = load('plans', []), hist = load('hist', []);
 const total = p => p.steps.reduce((a, s) => a + s.dur, 0);
+
+/* ---------- vzhľad: tmavý, svetlý alebo podľa telefónu ---------- */
+const sysLight = matchMedia('(prefers-color-scheme:light)');
+function applyLook() {
+  const l = set.look === 'light' || (set.look === 'auto' && sysLight.matches);
+  document.documentElement.dataset.look = l ? 'light' : 'dark';
+  document.querySelector('meta[name=theme-color]').content = l ? '#ffffff' : '#10151a';
+}
+sysLight.addEventListener('change', applyLook); applyLook();
 
 /* ---------- FTMS protokol ---------- */
 function parseTreadmill(dv) {
@@ -702,7 +711,7 @@ $('bMicTest').onclick = async () => {
 /* ---------- tep ---------- */
 const maxHr = () => set.max || (set.age ? 220 - set.age : 0);
 const curHr = () => Date.now() - hrAt < 8000 ? hrNow : 0;
-const ZONES = [[0, 'pokoj', '#9dabb8'], [.5, 'zóna 1', '#7cc4ff'], [.6, 'zóna 2', '#5fd38d'], [.7, 'zóna 3', '#f5d547'], [.8, 'zóna 4', '#ff9a3d'], [.9, 'zóna 5', '#ff6b6e']];
+const ZONES = [[0, 'pokoj', 'var(--z0)'], [.5, 'zóna 1', 'var(--z1)'], [.6, 'zóna 2', 'var(--z2)'], [.7, 'zóna 3', 'var(--z3)'], [.8, 'zóna 4', 'var(--z4)'], [.9, 'zóna 5', 'var(--z5)']]; // farby sú v index.html podľa vzhľadu
 const zoneOf = hr => maxHr() && hr ? ZONES.filter(z => hr / maxHr() >= z[0]).pop() : null;
 
 /* ---------- vykreslenie ---------- */
@@ -734,6 +743,7 @@ function draw() {
     return;
   }
   layout(); if (set.tint) $('panel').dataset.tint = tintOf(); else delete $('panel').dataset.tint;
+  $('panel').classList.toggle('lit', set.tint && run.state === 'running');
   const v = tm?.speed || 0, z = zoneOf(hr), p = run.plan, running = run.state === 'running', c = running && ctl();
   $('vSpeed').textContent = nf(v); $('vTime').textContent = hms(Math.floor(run.t)); $('vDist').textContent = nf(run.dist / 1000, 2);
   $('vKcal').textContent = kcal() || '–'; $('vIncl').textContent = nf(tm?.incl || run.incl || 0, 0); $('vPace').textContent = v >= 1 ? hms(3600 / v) : '–';
@@ -960,7 +970,7 @@ $('editor').onclick = e => {
 function chart(s, k, color, label) {
   const pts = s.filter(p => p[k] > 0); if (pts.length < 2) return '';
   const T = s.at(-1)[0] || 1, v = pts.map(p => p[k]), hi = Math.max(...v), lo = k === 1 ? 0 : Math.min(...v) - 5;
-  return `<div class="mut">${label}, najviac ${nf(hi, k === 1 ? 1 : 0)}</div><svg class="prof" style="height:70px" viewBox="0 0 100 50" preserveAspectRatio="none" role="img" aria-label="${label}"><polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => `${(p[0] / T * 100).toFixed(2)},${(48 - (p[k] - lo) / (hi - lo || 1) * 46).toFixed(2)}`).join(' ')}"/></svg>`;
+  return `<div class="mut">${label}, najviac ${nf(hi, k === 1 ? 1 : 0)}</div><svg class="prof" style="height:70px" viewBox="0 0 100 50" preserveAspectRatio="none" role="img" aria-label="${label}"><polyline fill="none" style="stroke:${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => `${(p[0] / T * 100).toFixed(2)},${(48 - (p[k] - lo) / (hi - lo || 1) * 46).toFixed(2)}`).join(' ')}"/></svg>`;
 }
 /* Súhrn za obdobie. Ukážky z virtuálneho pásu sa do súčtov nepočítajú. */
 const PERIODS = { week: 'Týždeň', month: 'Mesiac', year: 'Rok', all: 'Všetko' };
@@ -1022,7 +1032,7 @@ function drawHist() {
   const r = drawSum();
   $('hist').innerHTML = hist.map((h, i) => h.at < r.a || h.at >= r.b ? '' : `<div class="item"><h3>${esc(h.name)}${h.demo ? ' (ukážka)' : ''}</h3><div class="mut">${new Date(h.at).toLocaleString('sk', { dateStyle: 'medium', timeStyle: 'short' })}</div>
    <div>${hms(h.t)}, ${nf(h.dist / 1000, 2)} km, priemer ${nf(h.t ? h.dist / h.t * 3.6 : 0)} km/h${h.kcal ? `, ${h.kcal} kcal` : ''}${h.hr ? `, tep ${h.hr} (max ${h.hrMax})` : ''}${h.steps ? `, ${h.est ? '≈' : ''}${big(h.steps)} krokov` : ''}</div>
-   <details><summary class="mut" style="padding:10px 0">Priebeh</summary>${chart(h.s, 1, '#ffb224', 'Rýchlosť km/h')}${chart(h.s, 2, '#ff6b6e', 'Tep')}<button data-i="${i}">Zmazať záznam</button></details></div>`).join('') || (hist.length ? '' : '<p class="mut">Tu sa objavia dokončené tréningy.</p>');
+   <details><summary class="mut" style="padding:10px 0">Priebeh</summary>${chart(h.s, 1, 'var(--bar)', 'Rýchlosť km/h')}${chart(h.s, 2, 'var(--hr)', 'Tep')}<button data-i="${i}">Zmazať záznam</button></details></div>`).join('') || (hist.length ? '' : '<p class="mut">Tu sa objavia dokončené tréningy.</p>');
 }
 $('hist').onclick = e => { const i = e.target.dataset.i; if (i !== undefined && confirm('Zmazať tento záznam?')) { hist.splice(i, 1); save('hist', hist); drawHist(); } };
 
@@ -1159,7 +1169,7 @@ function drawWAge() {
 $('wAge').onclick = e => { if (e.target.matches('button')) tab('w'); };
 function drawSet() {
   syncAge(); $('iBorn').value = set.born ?? ''; $('ageNow').textContent = set.age ? `Vek: ${set.age}${set.born ? '' : ' (zadaný ručne, po doplnení dátumu sa bude meniť sám)'}` : ''; $('iH').value = set.h ?? ''; $('etaF').innerHTML = Object.entries(ETA).map(([k, [l]]) => `<label>${l}<input data-e="${k}" inputmode="decimal" value="${set.eta?.[k] === undefined ? '' : String(set.eta[k]).replace('.', ',')}"></label>`).join(''); $('iMax').value = set.max ?? ''; $('iLim').value = nf(set.limit); $('iVoice').checked = set.voice;
-  $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iWide').checked = set.wide; $('iTint').checked = set.tint; drawWAge(); $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
+  $('iKg').value = set.kg ?? ''; $('iAlert').value = set.alert ?? ''; $('iRamp').value = set.ramp; $('iCount').checked = set.count; $('iWide').checked = set.wide; $('iTint').checked = set.tint; $('iLook').value = set.look; drawWAge(); $('iMic').value = set.mic; $('autoInfo').textContent = autoInfo;
   $('words').innerHTML = Object.entries(CMDS).map(([k, c]) => `<label>${c[0]}<input data-k="${k}" maxlength="80" value="${esc(set.words[k] || c[1])}"></label>`).join('');
   $('ctlState').textContent = set.control ? 'Zapnuté. Aplikácia môže pás spustiť, zastaviť a meniť rýchlosť.' : 'Vypnuté. Aplikácia iba číta údaje a hovorí, akú rýchlosť si máte nastaviť.';
   $('bCtl').textContent = set.control ? 'Vypnúť ovládanie' : 'Zapnúť ovládanie';
@@ -1176,6 +1186,7 @@ $('iAlert').onchange = e => { set.alert = num(e.target, 80, 230); save('set', se
 $('iRamp').onchange = e => { set.ramp = e.target.value; save('set', set); };
 $('iCount').onchange = e => { set.count = e.target.checked; save('set', set); };
 $('iWide').onchange = e => { set.wide = e.target.checked; save('set', set); };
+$('iLook').onchange = e => { set.look = e.target.value; save('set', set); applyLook(); };
 $('iTint').onchange = e => { set.tint = e.target.checked; save('set', set); };
 $('iMic').onchange = e => { set.mic = e.target.value; save('set', set); };
 $('words').onchange = e => { const k = e.target.dataset.k; if (k) { set.words[k] = e.target.value.split(',').some(norm) ? e.target.value : ''; save('set', set); if (!set.words[k]) e.target.value = CMDS[k][1]; } };
