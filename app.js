@@ -607,8 +607,8 @@ $('bClear').onclick = () => { plan = null; draw(); };
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const CMDS = { // stop je prvý: má prednosť
   stop: ['Zastaviť pás (pauza)', 'stop, zastav', pause],
-  faster: ['Rýchlosť o 1 km/h vyššie', 'pridaj, zrýchli, rýchlejšie', () => changeSpeed(1)],
-  slower: ['Rýchlosť o 1 km/h nižšie', 'uber, ber, uberaj, spomaľ, pomalšie', () => changeSpeed(-1)],
+  faster: ['Rýchlosť o 0,2 km/h vyššie', 'pridaj, zrýchli, rýchlejšie', () => changeSpeed(.2)],
+  slower: ['Rýchlosť o 0,2 km/h nižšie', 'uber, ber, uberaj, spomaľ, pomalšie', () => changeSpeed(-.2)],
   up: ['Sklon o 1 vyššie', 'hore', () => changeIncl(1)],
   down: ['Sklon o 1 nižšie', 'dole', () => changeIncl(-1)],
   skip: ['Preskočiť časť tréningu', 'preskoč, preskočiť, ďalej', skip],
